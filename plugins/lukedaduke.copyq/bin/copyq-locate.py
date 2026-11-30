@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +39,13 @@ function fp(t) {
   for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return "t" + h.toString(16) + ":" + t.length;
 }
-function isImageRow(i) { return str(read("?", i)).indexOf("image/") === 0; }
+function isImageRow(i) {
+  var fmts = str(read("?", i)).split("\n");
+  for (var f = 0; f < fmts.length; ++f) {
+    if (fmts[f].indexOf("image/") === 0) return true;
+  }
+  return false;
+}
 tab(TABNAME);
 var want = WANTFP;
 var hint = HINTIDX;
@@ -92,12 +99,22 @@ def _verify_image(index: int, tab: str, fp: str) -> bool:
     return bool(data) and image_fp(data) == fp
 
 
+def _render(script: str, subs: dict[str, str]) -> str:
+    """Single-pass substitution: inserted values are never rescanned, so a
+    tab name or fp that happens to match a placeholder survives verbatim."""
+    pattern = "|".join(rf"\b{re.escape(k)}\b" for k in subs)
+    return re.sub(pattern, lambda m: subs[m.group(0)], script)
+
+
 def _locate_text(tab: str, index: int, fp: str) -> int:
-    script = (
-        _FIND_TEXT_SCRIPT.replace("TABNAME", json.dumps(tab))
-        .replace("WANTFP", json.dumps(fp))
-        .replace("HINTIDX", str(index))
-        .replace("SCANMAX", str(MAX_SCAN_ROWS))
+    script = _render(
+        _FIND_TEXT_SCRIPT,
+        {
+            "TABNAME": json.dumps(tab),
+            "WANTFP": json.dumps(fp),
+            "HINTIDX": str(index),
+            "SCANMAX": str(MAX_SCAN_ROWS),
+        },
     )
     proc = _run([COPYQ, "eval", "--", script], timeout=5.0)
     if proc.returncode != 0:
@@ -109,8 +126,9 @@ def _locate_text(tab: str, index: int, fp: str) -> int:
 
 
 def _scan_image(tab: str, fp: str) -> int:
-    script = _FIND_IMAGE_SCRIPT.replace("TABNAME", json.dumps(tab)).replace(
-        "SCANMAX", str(MAX_SCAN_ROWS)
+    script = _render(
+        _FIND_IMAGE_SCRIPT,
+        {"TABNAME": json.dumps(tab), "SCANMAX": str(MAX_SCAN_ROWS)},
     )
     proc = _run([COPYQ, "eval", "--", script], timeout=5.0)
     if proc.returncode != 0:
