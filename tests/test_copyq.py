@@ -680,6 +680,23 @@ def test_image_fp_content_keyed(monkeypatch, tmp_path) -> None:
 # --- locate ----------------------------------------------------------------
 
 
+def test_text_fp_golden_vectors() -> None:
+    """Python fp must equal the JS Math.imul impl (verified against CopyQ 17)."""
+    fp_mod = _load_helper(FP_HELPER, "copyq_fp_golden")
+    assert fp_mod.text_fp("hello world") == "td58b3fa7:11"
+    assert fp_mod.text_fp("aA0_~ \né€") == "ta41e708b:9"
+
+
+def test_locate_eval_script_uses_exact_fnv() -> None:
+    """Regression: JS `h * 16777619` degrades to float64 past 2^53 and
+    diverges from Python's FNV; CopyQ's engine has no quit()."""
+    loc = _load_helper(LOCATE_HELPER, "copyq_locate_script")
+    list_mod = _load_helper(LIST_HELPER, "copyq_list_script")
+    for script in (loc._FIND_TEXT_SCRIPT, list_mod._DUMP_SCRIPT):
+        assert "Math.imul(h, 16777619)" in script
+        assert "quit(" not in script
+
+
 def test_locate_verifies_same_index(monkeypatch, tmp_path) -> None:
     monkeypatch.syspath_prepend(str(BIN))
     loc = _load_helper(LOCATE_HELPER, "copyq_locate_t")
@@ -687,7 +704,7 @@ def test_locate_verifies_same_index(monkeypatch, tmp_path) -> None:
     want = fp_mod.text_fp("row two")
     fake = _write_fake_copyq(
         tmp_path,
-        'if [[ "$*" == "tab &clipboard read 1" ]]; then printf %s "row two"; exit 0; fi\nexit 0\n',
+        'if [[ "$1" == "eval" ]]; then echo 1; exit 0; fi\nexit 0\n',
     )
     monkeypatch.setattr(loc, "COPYQ", str(fake))
     assert loc.locate("&clipboard", 1, want) == 1
@@ -702,7 +719,6 @@ def test_locate_relocates_on_shift(monkeypatch, tmp_path) -> None:
     fake = _write_fake_copyq(
         tmp_path,
         f'''
-if [[ "$*" == "tab &clipboard read 1" ]]; then printf %s "row shifted"; exit 0; fi
 if [[ "$1" == "eval" ]]; then
   echo eval-called >> "{log}"
   echo 3
@@ -723,7 +739,6 @@ def test_locate_missing_row_fails(monkeypatch, tmp_path) -> None:
     want = fp_mod.text_fp("gone")
     fake = _write_fake_copyq(
         tmp_path,
-        'if [[ "$*" == "tab &clipboard read 0" ]]; then printf %s "other"; exit 0; fi\n'
         'if [[ "$1" == "eval" ]]; then echo -1; exit 0; fi\nexit 0\n',
     )
     monkeypatch.setattr(loc, "COPYQ", str(fake))
@@ -742,7 +757,7 @@ def _compute_fp(text: str) -> str:
 def test_locate_cli_prints_index(tmp_path: Path) -> None:
     fake = _write_fake_copyq(
         tmp_path,
-        'if [[ "$*" == "tab &clipboard read 2" ]]; then printf %s "row two"; exit 0; fi\nexit 0\n',
+        'if [[ "$1" == "eval" ]]; then echo 2; exit 0; fi\nexit 0\n',
     )
     env = {**os.environ, "COPYQ_BIN": str(fake)}
     proc = subprocess.run(
@@ -761,7 +776,7 @@ def test_activate_with_fp_verifies_then_selects(tmp_path: Path) -> None:
         tmp_path,
         f'''
 echo "$@" >> "{log}"
-if [[ "$*" == "tab &clipboard read 0" ]]; then printf %s "exact"; exit 0; fi
+if [[ "$1" == "eval" ]]; then echo 0; exit 0; fi
 exit 0
 ''',
     )
@@ -781,7 +796,6 @@ def test_activate_fp_not_found_refuses(tmp_path: Path) -> None:
         tmp_path,
         f'''
 echo "$@" >> "{log}"
-if [[ "$*" == "tab &clipboard read 0" ]]; then printf %s "different"; exit 0; fi
 if [[ "$1" == "eval" ]]; then echo -1; exit 0; fi
 exit 0
 ''',
@@ -804,7 +818,7 @@ def test_remove_with_fp_resolves(tmp_path: Path) -> None:
         tmp_path,
         f'''
 echo "$@" >> "{log}"
-if [[ "$*" == "tab &clipboard read 2" ]]; then printf %s "kill me"; exit 0; fi
+if [[ "$1" == "eval" ]]; then echo 2; exit 0; fi
 exit 0
 ''',
     )

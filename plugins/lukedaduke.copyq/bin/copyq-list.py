@@ -53,7 +53,7 @@ ENV = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "")}
 _DUMP_SCRIPT = r"""
 function fp(t) {
   var h = 2166136261;
-  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return "t" + h.toString(16) + ":" + t.length;
 }
 function dump(tabName, limit, pinned) {

@@ -22,29 +22,36 @@ from pathlib import Path
 _BIN = Path(__file__).resolve().parent
 if str(_BIN) not in sys.path:
     sys.path.insert(0, str(_BIN))
-from copyq_fp import MAX_SCAN_ROWS, image_fp, is_image_fp, text_fp
+from copyq_fp import MAX_SCAN_ROWS, image_fp, is_image_fp
 
 COPYQ = os.environ.get("COPYQ_BIN", "/usr/bin/copyq")
 ENV = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "")}
 RUN_TIMEOUT = 3.0
 
-# Scan a tab for a text fingerprint; JS FNV is identical to the dump's, so
-# hashes computed here match fingerprints emitted at list time.
+# Resolve a text fingerprint in one eval: try the hint index first, then a
+# bounded scan. Math.imul is required — `h * 16777619` silently degrades to
+# float64 past 2^53 and diverges from Python's exact FNV. No quit() in this
+# engine; `break` and a single print keep exit codes clean.
 _FIND_TEXT_SCRIPT = r"""
 function fp(t) {
   var h = 2166136261;
-  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return "t" + h.toString(16) + ":" + t.length;
 }
+function isImageRow(i) { return str(read("?", i)).indexOf("image/") === 0; }
 tab(TABNAME);
-var want = "WANTFP";
+var want = WANTFP;
+var hint = HINTIDX;
 var n = Math.min(count(), SCANMAX);
-for (var i = 0; i < n; ++i) {
-  var fmts = str(read("?", i));
-  if (fmts.indexOf("image/") === 0) continue;
-  if (fp(str(read(i))) === want) { print(String(i)); quit(); }
+var found = -1;
+if (hint >= 0 && hint < count() && !isImageRow(hint) && fp(str(read(hint))) === want) {
+  found = hint;
 }
-print("-1");
+for (var i = 0; found < 0 && i < n; ++i) {
+  if (isImageRow(i)) continue;
+  if (fp(str(read(i))) === want) { found = i; break; }
+}
+print(String(found));
 """
 
 # Same walk for image rows: emit index+mime for each, Python hashes bytes.
@@ -68,32 +75,28 @@ def _run(args: list[str], *, timeout: float = RUN_TIMEOUT, text: bool = True):
     )
 
 
-def _verify(index: int, tab: str, fp: str) -> bool:
-    """Read the row at index and compare its content to fp."""
-    if is_image_fp(fp):
-        fmts = _run([COPYQ, "tab", tab, "read", "?", str(index)], timeout=2.0)
-        mime = ""
-        for line in (fmts.stdout or "").splitlines():
-            if line.startswith("image/"):
-                mime = line
-                break
-        if not mime:
-            return False
-        proc = _run(
-            [COPYQ, "tab", tab, "read", mime, str(index)], timeout=3.0, text=False
-        )
-        data = proc.stdout if isinstance(proc.stdout, bytes) else b""
-        return bool(data) and image_fp(data) == fp
-    proc = _run([COPYQ, "tab", tab, "read", str(index)], timeout=2.0)
-    if proc.returncode != 0 or proc.stdout is None:
+def _verify_image(index: int, tab: str, fp: str) -> bool:
+    """Read the row at index and compare its image bytes to fp."""
+    fmts = _run([COPYQ, "tab", tab, "read", "?", str(index)], timeout=2.0)
+    mime = ""
+    for line in (fmts.stdout or "").splitlines():
+        if line.startswith("image/"):
+            mime = line
+            break
+    if not mime:
         return False
-    return text_fp(proc.stdout) == fp
+    proc = _run(
+        [COPYQ, "tab", tab, "read", mime, str(index)], timeout=3.0, text=False
+    )
+    data = proc.stdout if isinstance(proc.stdout, bytes) else b""
+    return bool(data) and image_fp(data) == fp
 
 
-def _scan_text(tab: str, fp: str) -> int:
+def _locate_text(tab: str, index: int, fp: str) -> int:
     script = (
         _FIND_TEXT_SCRIPT.replace("TABNAME", json.dumps(tab))
-        .replace("WANTFP", fp)
+        .replace("WANTFP", json.dumps(fp))
+        .replace("HINTIDX", str(index))
         .replace("SCANMAX", str(MAX_SCAN_ROWS))
     )
     proc = _run([COPYQ, "eval", "--", script], timeout=5.0)
@@ -132,11 +135,11 @@ def _scan_image(tab: str, fp: str) -> int:
 
 
 def locate(tab: str, index: int, fp: str) -> int:
-    if _verify(index, tab, fp):
-        return index
     if is_image_fp(fp):
+        if _verify_image(index, tab, fp):
+            return index
         return _scan_image(tab, fp)
-    return _scan_text(tab, fp)
+    return _locate_text(tab, index, fp)
 
 
 def main(argv: list[str] | None = None) -> int:
