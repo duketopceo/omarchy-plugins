@@ -9,5 +9,5 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/omarchy-fan/omarchy-fan-sleep pre
 ExecStop=/usr/lib/omarchy-fan/omarchy-fan-sleep post
-TimeoutStartSec=60
+TimeoutStartSec=90
 TimeoutStopSec=30

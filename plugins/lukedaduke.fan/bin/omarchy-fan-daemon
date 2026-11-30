@@ -169,9 +169,7 @@ def get_control_temperatures(root: Path = Path("/"), identities: set[str] | None
             zone_type = (path.parent / "type").read_text().lower()
             if not any(part in zone_type for part in ("cpu", "soc", "gpu", "package", "x86_pkg")):
                 continue
-            val = int(path.read_text().strip())
-            if val > 1000:
-                val = round(val / 1000)
+            val = round(int(path.read_text().strip()) / 1000)
             if val >= 10:
                 group = "gpu" if "gpu" in zone_type else "cpu"
                 temps[group] = max(temps.get(group, 0), min(val, 200))
@@ -284,7 +282,7 @@ def is_controllable(hw_type: str, hwmon: Path | None, root: Path = Path("/")) ->
     return True
 
 
-def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
+def _macsmc_release(hwmon: Path | None, root: Path, targets: list[Path] | None = None) -> bool:
     """Put the SMC fans back in automatic mode (best effort).
 
     macsmc-hwmon rejects fanN_target writes with -EOPNOTSUPP once fan_control
@@ -293,7 +291,7 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     drop control.
     """
     param = _under(root, MACSMC_PARAM)
-    targets = fan_targets("macsmc", hwmon)
+    targets = fan_targets("macsmc", hwmon) if targets is None else targets
     success = param.is_file() and bool(targets)
     if param.is_file():
         try:
@@ -333,12 +331,13 @@ def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
             pass
 
 
-def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> bool:
+def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/"),
+              targets: list[Path] | None = None) -> bool:
     """Return the fans to firmware control."""
     if hw_type == "macsmc":
-        return _macsmc_release(hwmon, root)
+        return _macsmc_release(hwmon, root, targets)
     elif hw_type == "dell" and hwmon is not None:
-        targets = fan_targets("dell", hwmon)
+        targets = fan_targets("dell", hwmon) if targets is None else targets
         success = bool(targets)
         global_enable = _dell_global_enable(hwmon)
         enables = [global_enable] if global_enable else [target.with_name(target.name + "_enable") for target in targets]
@@ -660,7 +659,7 @@ class FanHelper:
         return fd
 
     def _load_sensor_paths(self) -> set[str]:
-        initialized = self.sensor_state_dir.exists() or self.sensor_baseline_marker.exists()
+        initialized = self.sensor_baseline_marker.exists() or self.sensor_baseline_marker.is_symlink()
         dirfd = self._sensor_dirfd()
         try:
             try:
@@ -756,11 +755,15 @@ class FanHelper:
     def release_fans(self) -> bool:
         hw_type, hwmon = get_hwmon(self.root)
         expected = self._read_targets()
-        result = hand_back(hw_type, hwmon, self.root)
-        self._handback_verified = bool(result and not (hw_type == "dell" and hwmon and _dell_global_enable(hwmon)))
-        if expected is None or not expected.issubset({target.name for target in fan_targets(hw_type, hwmon)}):
+        targets = fan_targets(hw_type, hwmon)
+        result = hand_back(hw_type, hwmon, self.root, targets)
+        covered = expected is not None and expected.issubset({target.name for target in targets})
+        self._handback_verified = bool(result and covered and not (hw_type == "dell" and hwmon and _dell_global_enable(hwmon)))
+        if not covered:
             return False
         if result and self._handback_verified:
+            self._manual_control_verified = None
+            self._target_details = {}
             self._attempted_targets.clear()
             self._record_targets()
         return result
@@ -786,7 +789,10 @@ class FanHelper:
     def shutdown(self) -> bool:
         hw_type, hwmon = get_hwmon(self.root)
         self._target_accessible = False
-        self.write_status("unavailable", False, hw_type, "auto", "Helper stopped; firmware hand-back pending")
+        try:
+            self.write_status("unavailable", False, hw_type, "auto", "Helper stopped; firmware hand-back pending")
+        except OSError as exc:
+            print(f"omarchy-fan-daemon: cannot publish stopped status: {exc}", file=sys.stderr)
         no_recorded_targets = ((self.state_dir / "controlled-targets.json").exists()
                                and self._read_targets() == set())
         if no_recorded_targets and hw_type == "dell" and hwmon and _dell_global_enable(hwmon):
@@ -799,10 +805,13 @@ class FanHelper:
         released = bool(self._handback_ok and self._handback_verified)
         if released or no_recorded_targets:
             self._remove_marker()
-        self.write_status("unavailable", False, hw_type, "auto",
-                          "Helper stopped" if released
-                          else "Helper stopped; no controlled targets recorded" if no_recorded_targets
-                          else "Helper stopped; firmware hand-back unverified")
+        try:
+            self.write_status("unavailable", False, hw_type, "auto",
+                              "Helper stopped" if released
+                              else "Helper stopped; no controlled targets recorded" if no_recorded_targets
+                              else "Helper stopped; firmware hand-back unverified")
+        except OSError as exc:
+            print(f"omarchy-fan-daemon: cannot publish stopped status: {exc}", file=sys.stderr)
         return released or no_recorded_targets
 
     def tick(self) -> str:
@@ -897,8 +906,8 @@ class FanHelper:
                 try:
                     self._record_targets()
                 except OSError as exc:
-                    self._handback_ok = hand_back(hw_type, hwmon, self.root) and self._attempted_targets.issubset(
-                        {target.name for target in fan_targets(hw_type, hwmon)})
+                    self._handback_ok = hand_back(hw_type, hwmon, self.root, targets) and self._attempted_targets.issubset(
+                        {target.name for target in targets})
                     self._handback_verified = bool(self._handback_ok and not (hw_type == "dell" and hwmon and _dell_global_enable(hwmon)))
                     self._control_failed = True
                     message = "Fan control state unavailable; firmware hand-back " + ("completed" if self._handback_verified else "unverified")
@@ -919,6 +928,8 @@ class FanHelper:
                                  or self._target_details.get("requested") != self._target_details.get("observed"))):
                         self._manual_control_verified = None
                 if controllable and pwm == 0 and hw_type == "macsmc":
+                    self._manual_control_verified = None
+                    self._target_details = {}
                     self._attempted_targets.clear()
                     self._record_targets()
         error = ""

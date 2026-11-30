@@ -924,6 +924,7 @@ def test_macsmc_missing_control_parameter_is_not_reported_controllable(tmp_path:
     h.tick()
     assert status(tmp_path)["controllable"] is False
     assert status(tmp_path)["mode"] != "high"
+    assert status(tmp_path)["error"] == "Fan control unavailable or target write could not be verified"
 
 
 def test_fan_target_write_failure_is_not_reported_success(tmp_path: Path, monkeypatch) -> None:
@@ -990,6 +991,7 @@ def test_temperature_threshold_settings_validate_and_default(tmp_path: Path, mon
 def test_failed_fan_control_reports_requested_mode_and_reason(tmp_path: Path) -> None:
     make_macsmc(tmp_path)
     (tmp_path / "sys/module/macsmc_hwmon/parameters/fan_control").unlink()
+    set_temp(tmp_path, 70)
     request_mode(tmp_path, "high", heartbeat_age=1)
     _, h = helper(tmp_path)
     h.startup()
@@ -997,7 +999,7 @@ def test_failed_fan_control_reports_requested_mode_and_reason(tmp_path: Path) ->
     data = status(tmp_path)
     assert data["requested_mode"] == "high"
     assert data["mode"] == "unavailable"
-    assert data["error"]
+    assert data["error"] == "Fan control unavailable or target write could not be verified"
     assert abs(data["updated_at"] - time.time()) < 10
 
 

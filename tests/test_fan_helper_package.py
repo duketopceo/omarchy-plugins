@@ -202,15 +202,39 @@ def test_sleep_hook_stops_active_helper_and_restores_it(tmp_path: Path) -> None:
     assert [args[1] for args in calls] == ["is-active", "stop", "start"]
 
 
+def test_sleep_hook_cancels_queued_restart_and_restores_service(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_queued", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0,
+                                   "stdout": "auto-restart\n"})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert hook.handle("post", tmp_path, run) == 0
+    assert [args[1] for args in calls] == ["is-active", "show", "stop", "start"]
+
+
+def test_sleep_hook_rejects_unknown_inactive_substate(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_unknown", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    def run(args, **kwargs):
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 1})()
+    assert hook.handle("pre", tmp_path, run) == 1
+
+    def unknown(args, **kwargs):
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0,
+                                   "stdout": "unexpected\n"})()
+    assert hook.handle("pre", tmp_path, unknown) == 1
+
+
 def test_sleep_hook_leaves_inactive_helper_stopped(tmp_path: Path) -> None:
     hook = SourceFileLoader("omarchy_fan_sleep_inactive", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
     calls: list[list[str]] = []
     def run(args, **kwargs):
         calls.append(args)
-        return type("Result", (), {"returncode": 3})()
+        return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
     assert hook.handle("pre", tmp_path, run) == 0
     assert hook.handle("post", tmp_path, run) == 0
-    assert [args[1] for args in calls] == ["is-active"]
+    assert [args[1] for args in calls] == ["is-active", "show"]
 
 
 def test_sleep_hook_retains_resume_marker_if_stop_fails(tmp_path: Path) -> None:
@@ -247,10 +271,10 @@ def test_sleep_hook_does_not_restart_intentionally_inactive_helper(tmp_path: Pat
     calls = []
     def run(args, **kwargs):
         calls.append(args)
-        return type("Result", (), {"returncode": 3})()
+        return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
     assert hook.handle("pre", tmp_path, run) == 0
     assert hook.handle("post", tmp_path, run) == 0
-    assert [args[1] for args in calls] == ["is-active"]
+    assert [args[1] for args in calls] == ["is-active", "show"]
     assert not (tmp_path / "resume").exists()
 
 
@@ -306,9 +330,9 @@ def test_inactive_helper_with_pending_targets_requires_verified_handback(tmp_pat
     calls = []
     def run(args, **kwargs):
         calls.append(args)
-        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 1})()
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0 if args[1] == "show" else 1, "stdout": "dead\n"})()
     assert hook.handle("pre", tmp_path / "suspend", run) == 1
-    assert [args[1] for args in calls] == ["is-active", "handback"]
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
     assert not (tmp_path / "suspend/resume").exists()
 
 
@@ -320,9 +344,9 @@ def test_inactive_helper_with_safe_state_does_not_attempt_handback(tmp_path: Pat
     calls = []
     def run(args, **kwargs):
         calls.append(args)
-        return type("Result", (), {"returncode": 3})()
+        return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
     assert hook.handle("pre", tmp_path / "suspend", run) == 0
-    assert [args[1] for args in calls] == ["is-active"]
+    assert [args[1] for args in calls] == ["is-active", "show"]
 
 
 def test_inactive_helper_with_uncertain_state_fails_closed(tmp_path: Path) -> None:
@@ -333,9 +357,9 @@ def test_inactive_helper_with_uncertain_state_fails_closed(tmp_path: Path) -> No
     calls = []
     def run(args, **kwargs):
         calls.append(args)
-        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 1})()
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0 if args[1] == "show" else 1, "stdout": "dead\n"})()
     assert hook.handle("pre", tmp_path / "suspend", run) == 1
-    assert [args[1] for args in calls] == ["is-active", "handback"]
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
 
 
 def test_inactive_recovery_timeout_does_not_restart_service(tmp_path: Path) -> None:
@@ -351,6 +375,6 @@ def test_inactive_recovery_timeout_does_not_restart_service(tmp_path: Path) -> N
         calls.append(args)
         if args[1] == "handback":
             raise subprocess.TimeoutExpired(args, 15)
-        return type("Result", (), {"returncode": 3})()
+        return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
     assert hook.handle("pre", state, run) == 1
-    assert [args[1] for args in calls] == ["is-active", "handback"]
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]

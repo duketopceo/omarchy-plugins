@@ -44,6 +44,17 @@ def handle(phase: str, state_dir: Path, run: Callable = subprocess.run) -> int:
         if phase == "pre":
             active = run([SYSTEMCTL, "is-active", "--quiet", UNIT], timeout=10, check=False).returncode
             if active == 3:
+                # systemctl is-active reports auto-restart as inactive, despite
+                # a restart job that can take control during sleep.
+                state = run([SYSTEMCTL, "show", "--property=SubState", "--value", UNIT],
+                            timeout=10, check=False, capture_output=True, text=True)
+                if state.returncode != 0:
+                    return 1
+                if state.stdout.strip().startswith("auto-restart"):
+                    active = 0
+                elif state.stdout.strip() not in ("dead", "failed"):
+                    return 1
+            if active == 3:
                 if needs_recovery(state_dir):
                     if run([DAEMON, "handback"], timeout=15, check=False).returncode != 0:
                         return 1

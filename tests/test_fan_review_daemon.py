@@ -202,3 +202,71 @@ def test_global_dell_persisted_control_stays_in_recovery(tmp_path: Path) -> None
     assert restarted.shutdown() is False
     assert restarted._read_targets() == {"pwm1", "pwm2"}
     assert (tmp_path / "run/omarchy-fan/running").exists()
+
+
+def test_thermal_zone_is_always_millidegrees(tmp_path: Path) -> None:
+    daemon = fixtures.load_daemon('thermal_units_review')
+    zone = tmp_path / 'sys/class/thermal/thermal_zone0'
+    zone.mkdir(parents=True)
+    (zone / 'type').write_text('cpu')
+    (zone / 'temp').write_text('1000')
+    assert daemon.get_control_temperatures(tmp_path) == {}
+    (zone / 'temp').write_text('35000')
+    assert daemon.get_control_temperatures(tmp_path) == {'cpu': 35}
+
+
+def test_incomplete_sensor_initialization_can_retry(tmp_path: Path) -> None:
+    _, helper = fixtures.helper(tmp_path)
+    helper.sensor_state_dir.mkdir(parents=True)
+    assert helper._load_sensor_paths() == set()
+    helper._record_sensor_paths()
+    (helper.sensor_state_dir / 'sensors.json').unlink()
+    import pytest
+    with pytest.raises(ValueError):
+        helper._load_sensor_paths()
+
+
+def test_release_coverage_uses_exact_targets_written(tmp_path: Path, monkeypatch) -> None:
+    hwmon = fixtures.make_macsmc(tmp_path)
+    daemon, helper = fixtures.helper(tmp_path)
+    helper.startup()
+    helper._attempted_targets = {'fan1_target', 'fan2_target'}
+    helper._record_targets()
+    calls = []
+    original = daemon.fan_targets
+    def alternating(hw_type, device):
+        calls.append(1)
+        return [hwmon / 'fan1_target'] if len(calls) == 1 else original(hw_type, device)
+    monkeypatch.setattr(daemon, 'fan_targets', alternating)
+    assert helper.release_fans() is False
+    assert helper._handback_verified is False
+    assert helper._read_targets() == {'fan1_target', 'fan2_target'}
+    assert len(calls) == 1
+
+
+def test_shutdown_attempts_handback_when_status_write_fails(tmp_path: Path, monkeypatch) -> None:
+    fixtures.make_macsmc(tmp_path)
+    _, helper = fixtures.helper(tmp_path)
+    helper.startup()
+    helper._attempted_targets = {'fan1_target'}
+    helper._record_targets()
+    monkeypatch.setattr(helper, 'write_status', lambda *args: (_ for _ in ()).throw(OSError('storage failure')))
+    assert helper.shutdown()
+    assert helper._read_targets() == set()
+
+
+def test_released_fans_clear_previous_manual_write_status(tmp_path: Path) -> None:
+    fixtures.make_macsmc(tmp_path)
+    fixtures.set_temp(tmp_path, 70)
+    runtime = fixtures.request_mode(tmp_path, 'high', 1)
+    _, helper = fixtures.helper(tmp_path)
+    helper.startup()
+    helper.tick()
+    assert fixtures.status(tmp_path)['manual_control_verified'] is True
+    old = helper.clock() - 150
+    os.utime(runtime / 'heartbeat', (old, old))
+    helper.tick()
+    result = fixtures.status(tmp_path)
+    assert result['manual_control_verified'] is None
+    assert result['requested_targets'] == {}
+    assert result['observed_targets'] == {}
