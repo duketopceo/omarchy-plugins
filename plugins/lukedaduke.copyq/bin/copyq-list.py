@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Emit CopyQ history as JSON for the Omarchy overlay.
 
-One CopyQ `eval` dump for Pins + &clipboard (fast). Image thumbnails are
-fetched only for image rows. Fixed CopyQ path; COPYQ_BIN override for tests.
+Row providers (see PROVIDERS at the bottom) each emit the same entry dict
+shape; main() merges them and prints one payload. The CopyQ history
+provider uses a single `eval` dump for Pins + &clipboard (fast), then
+fetches image thumbnails in parallel, content-keyed for cache hits.
+Fixed CopyQ path; COPYQ_BIN override for tests.
 """
 from __future__ import annotations
 
@@ -11,23 +14,26 @@ import os
 import signal
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 _BIN = Path(__file__).resolve().parent
 if str(_BIN) not in sys.path:
     sys.path.insert(0, str(_BIN))
+from copyq_config import load as load_config
+from copyq_fp import image_fp
 from copyq_hotkeys import classify_secret, harvest_texts, list_overlay_entries
 
 COPYQ = os.environ.get("COPYQ_BIN", "/usr/bin/copyq")
-DEFAULT_LIMIT = 80
 MAX_LIMIT = 200
 MAX_READ = 8_192
-# Caps a runaway eval dump. Real rows are truncated in the script (160, or
-# 512 for a key candidate), so a healthy payload stays well under this.
-DUMP_MAX_BYTES = 512_000
+# Caps a runaway eval dump. Full text travels up to TEXT_MAX per row now,
+# so the cap sits above MAX_LIMIT * TEXT_MAX plus slack.
+DUMP_MAX_BYTES = 1_500_000
 MAX_IMAGE_PREVIEW = 2_000_000
+TEXT_MAX = 4_096
 CLIPBOARD_TAB = "&clipboard"
-PINS_TAB = "Pins"
 IMAGE_MIMES = (
     "image/png",
     "image/jpeg",
@@ -38,10 +44,18 @@ IMAGE_MIMES = (
 )
 RUN_TIMEOUT = 3.0
 HELPER_ALARM_SECS = 8
+IMAGE_WORKERS = 4
 ENV = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "")}
 
-# CopyQ script: dump previews in-process (one spawn). LIMIT is substituted.
+# CopyQ script: dump previews in-process (one spawn). LIMIT and PINSTAB are
+# substituted. fp is FNV-1a32 over UTF-16 code units — identical to
+# copyq_fp.text_fp, so list-time and act-time fingerprints agree.
 _DUMP_SCRIPT = r"""
+function fp(t) {
+  var h = 2166136261;
+  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  return "t" + h.toString(16) + ":" + t.length;
+}
 function dump(tabName, limit, pinned) {
   tab(tabName);
   var n = Math.min(count(), limit);
@@ -60,6 +74,7 @@ function dump(tabName, limit, pinned) {
         pinned: pinned,
         type: "image",
         mime: image,
+        fp: "",
         preview: "Image",
         text: "",
         previewPath: ""
@@ -75,14 +90,17 @@ function dump(tabName, limit, pinned) {
     // Preview only: collapse whitespace runs and trim so rows align.
     var prev = one.replace(/\s+/g, " ").replace(/^ | $/g, "");
     if (!keyish && prev.length > 160) prev = prev.substring(0, 160) + "…";
+    var text = keyish ? trimmed : t;
+    if (text.length > TEXTMAX) text = text.substring(0, TEXTMAX);
     rows.push({
       index: i,
       tab: tabName,
       pinned: pinned,
       type: "text",
       mime: "text/plain",
+      fp: fp(t),
       preview: keyish ? trimmed : prev,
-      text: keyish ? trimmed : prev,
+      text: text,
       keyish: keyish,
       previewPath: ""
     });
@@ -90,7 +108,7 @@ function dump(tabName, limit, pinned) {
   return { rows: rows, total: count() };
 }
 var pinPack = { rows: [], total: 0 };
-try { pinPack = dump("Pins", LIMIT, true); } catch (e) { pinPack = { rows: [], total: 0 }; }
+try { pinPack = dump(PINSTAB, LIMIT, true); } catch (e) { pinPack = { rows: [], total: 0 }; }
 var remaining = LIMIT - pinPack.rows.length;
 if (remaining < 1) remaining = 1;
 var clipPack = dump("&clipboard", remaining, false);
@@ -105,13 +123,13 @@ print(JSON.stringify({
 """
 
 
-def _limit_from_argv() -> int:
-    if len(sys.argv) < 2:
-        return DEFAULT_LIMIT
+def _limit_from_argv(default: int) -> int:
+    if len(sys.argv) < 2 or sys.argv[1] == "--bench":
+        return default
     try:
         value = int(sys.argv[1])
     except ValueError:
-        return DEFAULT_LIMIT
+        return default
     return max(1, min(value, MAX_LIMIT))
 
 
@@ -209,7 +227,7 @@ def _copyq_args(*parts: str, tab: str | None = None) -> list[str]:
     return args
 
 
-def _write_image_preview(index: int, tab: str, mime: str) -> str | None:
+def _read_image(index: int, tab: str, mime: str) -> bytes | None:
     try:
         proc = _run(
             _copyq_args("read", mime, str(index), tab=tab),
@@ -219,27 +237,55 @@ def _write_image_preview(index: int, tab: str, mime: str) -> str | None:
         )
     except (OSError, subprocess.TimeoutExpired):
         return None
-    if proc.returncode not in (0, -9) or not proc.stdout:
-        if not proc.stdout:
-            return None
-    ext = "jpg" if "jpeg" in mime.lower() or mime.lower().endswith("/jpg") else "png"
-    if "webp" in mime.lower():
-        ext = "webp"
-    elif "gif" in mime.lower():
-        ext = "gif"
-    elif "bmp" in mime.lower():
-        ext = "bmp"
-    safe_tab = "pins" if tab == PINS_TAB else "clip"
-    out = _preview_dir() / f"preview-{safe_tab}-{index}.{ext}"
-    try:
-        out.write_bytes(proc.stdout[:MAX_IMAGE_PREVIEW])
-    except OSError:
+    if not proc.stdout:
         return None
-    return str(out)
+    return proc.stdout[:MAX_IMAGE_PREVIEW]
 
 
-def _dump_eval(limit: int) -> dict[str, object]:
-    script = _DUMP_SCRIPT.replace("LIMIT", str(limit))
+def _image_ext(mime: str) -> str:
+    m = mime.lower()
+    if "jpeg" in m or m.endswith("/jpg"):
+        return "jpg"
+    if "webp" in m:
+        return "webp"
+    if "gif" in m:
+        return "gif"
+    if "bmp" in m:
+        return "bmp"
+    return "png"
+
+
+def _thumb_for_entry(entry: dict) -> None:
+    """Fetch one image's bytes: set fp (content-keyed) and previewPath."""
+    mime = str(entry.get("mime") or "")
+    tab = str(entry.get("tab") or CLIPBOARD_TAB)
+    try:
+        index = int(entry.get("index"))
+    except (TypeError, ValueError):
+        return
+    if mime not in IMAGE_MIMES and not mime.lower().startswith("image/"):
+        return
+    data = _read_image(index, tab, mime)
+    if not data:
+        return
+    fp = image_fp(data)
+    entry["fp"] = fp
+    out = _preview_dir() / f"preview-{fp[1:]}.{_image_ext(mime)}"
+    # Content-keyed name: same image → same file, no rewrite.
+    if not out.exists():
+        try:
+            out.write_bytes(data)
+        except OSError:
+            return
+    entry["previewPath"] = str(out)
+
+
+def _dump_eval(limit: int, pins_tab: str) -> dict[str, object]:
+    script = (
+        _DUMP_SCRIPT.replace("LIMIT", str(limit))
+        .replace("PINSTAB", json.dumps(pins_tab))
+        .replace("TEXTMAX", str(TEXT_MAX))
+    )
     try:
         proc = _run([COPYQ, "eval", "--", script], timeout=5.0, max_bytes=DUMP_MAX_BYTES)
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -257,26 +303,96 @@ def _dump_eval(limit: int) -> dict[str, object]:
     entries = payload.get("entries")
     if not isinstance(entries, list):
         raise RuntimeError("copyq_eval:bad_entries")
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        if entry.get("type") != "image":
-            continue
-        mime = str(entry.get("mime") or "")
-        tab = str(entry.get("tab") or CLIPBOARD_TAB)
-        try:
-            index = int(entry.get("index"))
-        except (TypeError, ValueError):
-            continue
-        if mime not in IMAGE_MIMES and not mime.lower().startswith("image/"):
-            continue
-        path = _write_image_preview(index, tab, mime)
-        if path:
-            entry["previewPath"] = path
+    image_entries = [
+        e for e in entries if isinstance(e, dict) and e.get("type") == "image"
+    ]
+    if image_entries:
+        with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
+            list(pool.map(_thumb_for_entry, image_entries))
     return payload
 
 
+# --- Row providers ---------------------------------------------------------
+# A provider returns (entries, meta). Entries carry the shared row shape the
+# overlay consumes; meta keys fold into the status payload. Register a new
+# row source by adding it to PROVIDERS — nothing else in main() changes.
+
+
+def _history_provider(cfg: dict, limit: int) -> tuple[list[dict], dict]:
+    payload = _dump_eval(limit, str(cfg["pinsTab"]))
+    entries = payload.get("entries")
+    if not isinstance(entries, list):
+        entries = []
+
+    # Pull API-key shaped clips into the encrypted hot vault, then hide the
+    # plaintext rows from the main list.
+    candidates: list[str] = []
+    kept: list[dict] = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        text = str(entry.get("text") or entry.get("preview") or "")
+        entry.pop("keyish", None)
+        # Prefix alone is not enough: `sk-example` matches the eval hint
+        # and fails classify_secret, so it must stay a normal row.
+        if cfg["hotVault"] and classify_secret(text):
+            candidates.append(text)
+            continue
+        if entry.get("type") == "text":
+            # Leading spaces/newlines pushed rows out of line in the overlay.
+            entry["preview"] = _preview(str(entry.get("preview") or text))
+        kept.append(entry)
+
+    meta: dict = {
+        "pinCount": int(payload.get("pinCount") or 0),
+        "clipCount": int(payload.get("clipCount") or 0),
+    }
+
+    if not cfg["hotVault"] or not candidates:
+        return kept, meta
+
+    try:
+        harvest_texts(candidates, ttl_secs=int(cfg["hotVaultTtlSecs"]))
+    except OSError:
+        meta["hotError"] = "hot_vault_unavailable"
+        # Keep the secret out of the payload, but do not pretend the clip vanished.
+        for _text in candidates:
+            kept.insert(
+                0,
+                {
+                    "index": -1,
+                    "tab": "hot",
+                    "pinned": False,
+                    "hot": False,
+                    "type": "text",
+                    "fp": "",
+                    "preview": "Key hidden — vault unavailable",
+                    "text": "",
+                    "previewPath": "",
+                    "mime": "text/plain",
+                },
+            )
+    return kept, meta
+
+
+def _hot_provider(cfg: dict, _limit: int) -> tuple[list[dict], dict]:
+    if not cfg["hotVault"]:
+        return [], {"hotCount": 0}
+    try:
+        rows = list_overlay_entries()
+    except OSError:
+        return [], {"hotCount": 0, "hotError": "hot_vault_unavailable"}
+    # Hot rows pin to the top of the list, so they merge ahead of history
+    # even though this provider runs last (harvest must happen first).
+    return rows, {"hotCount": len(rows), "prepend": True}
+
+
+PROVIDERS = (_history_provider, _hot_provider)
+
+
 def main() -> int:
+    bench = "--bench" in sys.argv
+    t0 = time.monotonic()
     signal.signal(signal.SIGALRM, lambda *_: (_ for _ in ()).throw(SystemExit(1)))
     signal.alarm(HELPER_ALARM_SECS)
     try:
@@ -287,86 +403,51 @@ def main() -> int:
             )
             return 1
 
-        limit = _limit_from_argv()
-        try:
-            payload = _dump_eval(limit)
-        except RuntimeError as exc:
+        cfg = load_config()
+        limit = _limit_from_argv(int(cfg["rowLimit"]))
+
+        merged: list[dict] = []
+        meta: dict = {}
+        error: str | None = None
+        for provider in PROVIDERS:
+            try:
+                rows, pmeta = provider(cfg, limit)
+            except RuntimeError as exc:
+                error = str(exc)
+                continue
+            if pmeta.pop("prepend", False):
+                merged = rows + merged
+            else:
+                merged.extend(rows)
+            meta.update(pmeta)
+
+        if error is not None and not merged and not meta.get("hotCount"):
             print(
-                json.dumps({"ok": False, "error": str(exc), "entries": []}),
+                json.dumps({"ok": False, "error": error, "entries": []}),
                 flush=True,
             )
             return 1
 
-        entries = payload.get("entries")
-        if not isinstance(entries, list):
-            entries = []
-
-        # Pull API-key shaped clips into the encrypted hot vault (~30m TTL),
-        # then hide the plaintext rows from the main list.
-        candidates: list[str] = []
-        kept: list[object] = []
-        for entry in entries:
-            if not isinstance(entry, dict):
-                continue
-            text = str(entry.get("text") or entry.get("preview") or "")
-            entry.pop("keyish", None)
-            # Prefix alone is not enough: `sk-example` matches the eval hint
-            # and fails classify_secret, so it must stay a normal row.
-            if classify_secret(text):
-                candidates.append(text)
-                continue
-            if len(text) > 160:
-                short = text[:160] + "…"
-                entry["preview"] = short
-                entry["text"] = short
-            if entry.get("type") == "text":
-                # Leading spaces/newlines pushed rows out of line in the overlay.
-                entry["preview"] = _preview(str(entry.get("preview") or text))
-            kept.append(entry)
-
-        vault_error: str | None = None
-        try:
-            if candidates:
-                harvest_texts(candidates)
-        except OSError:
-            vault_error = "hot_vault_unavailable"
-
-        hot_rows: list[dict] = []
-        try:
-            hot_rows = list_overlay_entries()
-        except OSError:
-            vault_error = "hot_vault_unavailable"
-
-        if vault_error and candidates and not hot_rows:
-            # Keep the secret out of the payload, but do not pretend the clip vanished.
-            for _text in candidates:
-                kept.insert(
-                    0,
-                    {
-                        "index": -1,
-                        "tab": "hot",
-                        "pinned": False,
-                        "hot": False,
-                        "type": "text",
-                        "preview": "Key hidden — vault unavailable",
-                        "text": "",
-                        "previewPath": "",
-                        "mime": "text/plain",
-                    },
-                )
-
-        merged = hot_rows + kept
-        payload["entries"] = merged
-        payload["hotCount"] = len(hot_rows)
-        if vault_error:
-            payload["hotError"] = vault_error
-        payload["count"] = (
-            int(payload.get("pinCount") or 0)
-            + int(payload.get("clipCount") or 0)
-            + len(hot_rows)
-        )
+        payload: dict = {
+            "ok": True,
+            "entries": merged,
+            "pinCount": meta.get("pinCount", 0),
+            "clipCount": meta.get("clipCount", 0),
+            "hotCount": meta.get("hotCount", 0),
+            "count": int(meta.get("pinCount") or 0)
+            + int(meta.get("clipCount") or 0)
+            + int(meta.get("hotCount") or 0),
+        }
+        if meta.get("hotError"):
+            payload["hotError"] = meta["hotError"]
 
         print(json.dumps(payload, ensure_ascii=False), flush=True)
+        if bench:
+            print(
+                f"bench: {int((time.monotonic() - t0) * 1000)}ms "
+                f"entries={len(merged)}",
+                file=sys.stderr,
+            )
         return 0
     finally:
         signal.alarm(0)

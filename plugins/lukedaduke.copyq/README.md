@@ -35,7 +35,7 @@ SUPER + ALT + V    →  silent copyq next (no UI)
 | `Page Up` / `Page Down` / `Home` / `End` | Jump in list |
 | `Enter` | Select in CopyQ and attempt paste |
 | `Shift+Enter` | Select onto clipboard only |
-| `Delete` | Remove selected row |
+| `Ctrl+Delete` / `Shift+Backspace` | Remove selected row (always explicit — typing can never delete) |
 | `Ctrl+P` / right-click | Pin clipboard row, or unpin if already on `Pins` |
 | `r` / `Ctrl+R` | Reload history (`r` when search is empty; `Ctrl+R` always) |
 | `Esc` / click scrim | Dismiss |
@@ -44,12 +44,29 @@ SUPER + ALT + V    →  silent copyq next (no UI)
 
 - Pins appear above clipboard history. Right-click / `Ctrl+P` on a pin removes it.
 - **Hot keys (~30 min):** clips that look like API keys (`sk-…`, `sk-or-v1-…`, `sk-ant-…`, `gh*_…`, `github_pat_…`, Slack `xox…`, etc.) are harvested into an encrypted Fernet vault under `$XDG_RUNTIME_DIR/lukedaduke.copyq/` (0600 key + ciphertext). The overlay shows a masked `⏱` row at the top; Enter decrypts and pastes. Delete drops the vault entry. Expires after ~30 minutes or reboot (runtime dir). Plaintext key rows are hidden from the main history list while vaulted.
-- Image rows show a thumbnail preview written under `$XDG_RUNTIME_DIR/lukedaduke.copyq/`.
-- Paste is best-effort: some surfaces ignore `copyq paste`; the row is still selected onto the clipboard.
+- Image rows show a thumbnail preview written under `$XDG_RUNTIME_DIR/lukedaduke.copyq/` (content-keyed filename, fetched in parallel).
+- Search matches the full clip text (up to 4 KB per row), not just the 160-char preview.
+- Rows are content-addressed: activate/pin/remove verify the row's fingerprint and re-locate it if clipboard churn shifted indexes, so a paste or delete can never hit the wrong item.
+- Paste is best-effort: `copyq paste` first, then a `wtype`/`wl-paste` fallback on surfaces that ignore it.
 - Opening the overlay calls `copyq hide` so the stock Qt window stays closed on these chords.
 - History load uses one CopyQ `eval` dump (not one process per row).
 - Requires Python `cryptography` (Fernet) for the hot-key vault.
 - Not in scope: Clipboard Plus color tools, Kisaku annotate, draft/actions menu.
+
+## Config
+
+Optional `~/.config/lukedaduke.copyq/config.json` — missing file or bad JSON uses defaults:
+
+```json
+{
+  "rowLimit": 80,
+  "pinsTab": "Pins",
+  "hotVault": true,
+  "hotVaultTtlSecs": 1800
+}
+```
+
+`rowLimit` caps history rows (1–200); `pinsTab` names the CopyQ tab used for pins; `hotVault` disables the key vault entirely when false.
 
 ## License
 

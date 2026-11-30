@@ -27,11 +27,14 @@ next publish.** Make the change in the umbrella, then
 |---|---|
 | `manifest.json` | Plugin contract. `kinds: ["overlay"]`, `entryPoints.overlay` |
 | `Overlay.qml` | Picker UI (one centered window) |
-| `bin/copyq-list.py` | Pins + clipboard JSON; harvests key-shaped clips into hot vault |
+| `bin/copyq-list.py` | Pins + clipboard JSON; harvests key-shaped clips into hot vault; parallel image thumbs |
+| `bin/copyq-locate.py` | Verify or re-locate a row by content fingerprint (`--fp`) |
+| `bin/copyq_fp.py` | FNV-1a32 text / sha256 image fingerprints, shared list↔act |
+| `bin/copyq_config.py` | `~/.config/lukedaduke.copyq/config.json` loader (defaults when absent) |
 | `bin/copyq_hotkeys.py` | Fernet vault under `$XDG_RUNTIME_DIR` (~30m TTL); list/activate/drop |
-| `bin/copyq-activate.sh` | `select` + optional `paste` by index/tab, or `--hot-id` |
-| `bin/copyq-remove.sh` | Remove by index/tab, or drop vault entry via `--hot-id` |
-| `bin/copyq-pin.sh` | Pin clipboard row into `Pins`, or unpin when tab is `Pins` |
+| `bin/copyq-activate.sh` | `select` + optional `paste` by index/tab; `--fp` verifies content first; `--hot-id` for vault |
+| `bin/copyq-remove.sh` | Remove by index/tab (`--fp` verifies first), or drop vault entry via `--hot-id` |
+| `bin/copyq-pin.sh` | Pin clipboard row into the pins tab (`--pins-tab`, default `Pins`), or unpin |
 
 ## Runtime Contract
 
@@ -42,7 +45,9 @@ next publish.** Make the change in the umbrella, then
 - Every `Text` that binds clip or status strings uses `textFormat: Text.PlainText`.
 - Dismiss goes through `shell.hide(manifest.id)`. Do not call `copyq toggle` /
   `copyq show` from the overlay.
-- Clipboard tab is `&clipboard`; pins live in tab `Pins`.
+- Clipboard tab is `&clipboard`; pins live in the configured tab (default `Pins`).
+- Row delete is always explicit (`Ctrl+Del` / `Shift+Backspace`) — typing can never delete.
+- Activate/remove/pin carry `--fp` fingerprints so clipboard churn cannot retarget an act.
 
 ## Agent Instructions
 
