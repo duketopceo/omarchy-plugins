@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -53,7 +54,7 @@ ENV = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "")}
 _DUMP_SCRIPT = r"""
 function fp(t) {
   var h = 2166136261;
-  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = (h * 16777619) >>> 0; }
+  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
   return "t" + h.toString(16) + ":" + t.length;
 }
 function dump(tabName, limit, pinned) {
@@ -281,10 +282,16 @@ def _thumb_for_entry(entry: dict) -> None:
 
 
 def _dump_eval(limit: int, pins_tab: str) -> dict[str, object]:
-    script = (
-        _DUMP_SCRIPT.replace("LIMIT", str(limit))
-        .replace("PINSTAB", json.dumps(pins_tab))
-        .replace("TEXTMAX", str(TEXT_MAX))
+    # Single-pass substitution: a pins tab named e.g. "TEXTMAX" must not be
+    # mangled by a later replace.
+    script = re.sub(
+        r"\bLIMIT\b|\bPINSTAB\b|\bTEXTMAX\b",
+        lambda m: {
+            "LIMIT": str(limit),
+            "PINSTAB": json.dumps(pins_tab),
+            "TEXTMAX": str(TEXT_MAX),
+        }[m.group(0)],
+        _DUMP_SCRIPT,
     )
     try:
         proc = _run([COPYQ, "eval", "--", script], timeout=5.0, max_bytes=DUMP_MAX_BYTES)
