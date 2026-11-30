@@ -776,10 +776,13 @@ class FanHelper:
             self._control_failed = True
             self._handback_ok = False
             self._sensor_state_valid = False
-        if self._marker_exists():
-            # The last run never reached shutdown(): fans may be pinned.
+        journal = self.state_dir / "controlled-targets.json"
+        saved_targets = self._read_targets()
+        journal_present = journal.exists() or journal.is_symlink()
+        if self._marker_exists() or (journal_present and saved_targets != set()):
+            # An interrupted run or retained journal may still own fan targets.
             if not self.release_fans() or not self._handback_verified:
-                self._attempted_targets = self._read_targets() or set()
+                self._attempted_targets = saved_targets or set()
                 self._control_failed = True
                 self._handback_ok = False
         else:

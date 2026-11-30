@@ -270,3 +270,18 @@ def test_released_fans_clear_previous_manual_write_status(tmp_path: Path) -> Non
     assert result['manual_control_verified'] is None
     assert result['requested_targets'] == {}
     assert result['observed_targets'] == {}
+
+
+def test_startup_preserves_pending_targets_without_running_marker(tmp_path: Path) -> None:
+    hwmon = fixtures.make_macsmc(tmp_path)
+    _, initial = fixtures.helper(tmp_path)
+    initial.startup()
+    initial._attempted_targets = {'fan1_target', 'fan2_target'}
+    initial._record_targets()
+    initial._remove_marker()
+    (hwmon / 'fan2_target').unlink()
+    _, restarted = fixtures.helper(tmp_path)
+    restarted.startup()
+    assert restarted._control_failed is True
+    assert restarted._read_targets() == {'fan1_target', 'fan2_target'}
+    assert restarted._handback_verified is False
