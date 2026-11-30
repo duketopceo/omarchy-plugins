@@ -73,5 +73,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Compare marketplace listing SHAs vs upstream HEAD
+      - name: Compare marketplace listing SHAs vs upstream HEAD (warn)
+        if: github.event_name == 'pull_request'
+        run: python scripts/check-marketplace-drift.py --summary-file "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare marketplace listing SHAs vs upstream HEAD (fail on drift)
+        if: github.event_name != 'pull_request'
         run: python scripts/check-marketplace-drift.py --summary-file "$GITHUB_STEP_SUMMARY" --fail-on-drift
