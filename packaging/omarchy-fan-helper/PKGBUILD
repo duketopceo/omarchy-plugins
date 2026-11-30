@@ -3,7 +3,7 @@
 # pkgver must equal HELPER_VERSION in the daemon and expectedHelperVersion in
 # plugins/lukedaduke.fan/Panel.qml (tests/test_fan_helper_package.py checks).
 pkgname=omarchy-fan-helper
-pkgver=1.0.1
+pkgver=1.0.2
 pkgrel=1
 pkgdesc="Root fan-curve helper for the lukedaduke.fan Omarchy plugin (macsmc_hwmon, dell_smm)"
 arch=('any')
@@ -21,6 +21,13 @@ package() {
     "$pkgdir/usr/lib/omarchy-fan/omarchy-fan-daemon"
   install -Dm644 "$startdir/omarchy-fan-daemon.service" \
     "$pkgdir/usr/lib/systemd/system/omarchy-fan-daemon.service"
+  install -Dm755 "$startdir/omarchy-fan-sleep" \
+    "$pkgdir/usr/lib/omarchy-fan/omarchy-fan-sleep"
+  install -Dm644 "$startdir/omarchy-fan-sleep.service" \
+    "$pkgdir/usr/lib/systemd/system/omarchy-fan-sleep.service"
+  install -dm755 "$pkgdir/usr/lib/systemd/system/sleep.target.requires"
+  ln -s ../omarchy-fan-sleep.service \
+    "$pkgdir/usr/lib/systemd/system/sleep.target.requires/omarchy-fan-sleep.service"
   install -Dm644 "$_repo/plugins/lukedaduke.fan/LICENSE" \
     "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

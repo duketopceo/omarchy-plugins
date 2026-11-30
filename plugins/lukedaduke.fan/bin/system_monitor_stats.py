@@ -189,12 +189,18 @@ def _proc_config() -> dict[str, Any]:
     global _proc_config_cache
     if _proc_config_cache is not None:
         return _proc_config_cache
-    cfg: dict[str, Any] = {"names": {}, "rules": [], "min_mem_mb": MIN_MEM_MB, "top": 32, "find_max": 24}
+    cfg: dict[str, Any] = {"names": {}, "rules": [], "min_mem_mb": MIN_MEM_MB, "top": 32, "find_max": 24, "temp_warn_c": 65, "temp_critical_c": 85, "bar_metric": "memory_temp"}
     try:
         raw = CONFIG_PATH.read_bytes()
         if len(raw) <= 256 * 1024:
             data = json.loads(raw)
             if isinstance(data, dict):
+                if data.get("bar_metric") in ("memory_temp", "memory", "cpu", "temperature"):
+                    cfg["bar_metric"] = data["bar_metric"]
+                warn = data.get("temp_warn_c", 65)
+                critical = data.get("temp_critical_c", 85)
+                if type(warn) is int and type(critical) is int and 0 <= warn < critical <= 115:
+                    cfg["temp_warn_c"], cfg["temp_critical_c"] = warn, critical
                 if isinstance(data.get("names"), dict):
                     cfg["names"] = {
                         _clip(str(k), 15): _clip(str(v), 48)
@@ -672,6 +678,35 @@ def _read_fan_input(path: Path) -> int:
         return 0
 
 
+def temperature_reading(devices: dict[str, Path]) -> tuple[str, str]:
+    macsmc = devices.get("macsmc_hwmon")
+    if not macsmc:
+        return "--", "CPU temperature"
+    readings = [(value, path) for path in macsmc.glob("temp*_input")
+                if (value := _milli_c_int(path)) is not None and 10 <= value <= 115]
+    if not readings:
+        return "--", "Temperature unavailable"
+    value, path = max(readings, key=lambda item: item[0])
+    try:
+        label = path.with_name(path.name.replace("_input", "_label")).read_text().strip() or path.stem.removesuffix("_input")
+    except OSError:
+        label = path.stem.removesuffix("_input")
+    return f"{value}°C", label
+
+
+def read_memory_pressure(path: Path = Path("/proc/pressure/memory")) -> float | None:
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith("some "):
+                for field in line.split()[1:]:
+                    if field.startswith("avg10="):
+                        value = float(field.split("=", 1)[1])
+                        return value if 0 <= value <= 100 else None
+    except (OSError, ValueError):
+        return None
+    return None
+
+
 def cpu_temp_and_fans(devices: dict[str, Path] | None = None) -> tuple[str, int, int]:
     cpu_temp = "--"
     fan1_rpm = 0
@@ -909,6 +944,8 @@ def _drm_engine_cycles() -> dict[str, int]:
 def _asahi_gpu_load(sample_seconds: float = SAMPLE_SECONDS) -> int | None:
     """GPU busy% from DRM fdinfo deltas; None when the kernel exposes no
     fdinfo counters (asahi driver on current kernels)."""
+    if sample_seconds <= 0:
+        return None
     s1 = _drm_engine_cycles()
     if not s1:
         return None
@@ -1132,9 +1169,22 @@ def _empty_stats_state() -> dict[str, Any]:
         "ts": 0.0,
         "net": {},
         "disk": {},
+        "core_history": {},
         "hist": {k: deque(maxlen=HISTORY_LEN)
                  for k in ("cpu_load", "cpu_temp", "mem_used")},
     }
+
+
+def _update_core_history(state: dict[str, Any], cores: list[dict[str, int]]) -> None:
+    if not cores:
+        return
+    history = state["core_history"]
+    current_keys = {str(core["core"]) for core in cores[:MAX_LIST]}
+    for core in cores[:MAX_LIST]:
+        key = str(core["core"])
+        if key not in history and len(history) >= MAX_LIST:
+            del history[next(old for old in history if old not in current_keys)]
+        history.setdefault(key, deque(maxlen=HISTORY_LEN)).append(core["percent"])
 
 
 def _stats_state_path() -> Path:
@@ -1180,6 +1230,13 @@ def _load_stats_state() -> dict[str, Any]:
                 for x in vals[-HISTORY_LEN:]:
                     if isinstance(x, (int, float)) and not isinstance(x, bool):
                         ring.append(int(x))
+    if isinstance(data.get("core_history"), dict):
+        for key, values in list(data["core_history"].items())[:MAX_LIST]:
+            if isinstance(key, str) and key.isdigit() and isinstance(values, list):
+                state["core_history"][key] = deque(
+                    (x for x in values[-HISTORY_LEN:] if type(x) is int and 0 <= x <= 100),
+                    maxlen=HISTORY_LEN,
+                )
     return state
 
 
@@ -1200,6 +1257,7 @@ def _save_stats_state(state: dict[str, Any]) -> None:
             "net": {k: list(v) for k, v in list(state["net"].items())[:MAX_LIST]},
             "disk": {k: list(v) for k, v in list(state["disk"].items())[:MAX_LIST]},
             "hist": {k: list(d) for k, d in state["hist"].items()},
+            "core_history": {k: list(d) for k, d in state["core_history"].items()},
         }
         raw = json.dumps(payload)[:MAX_OUT_BYTES]
         fd = os.open(_stats_state_path(),
@@ -1347,7 +1405,13 @@ def _clip(value: Any, limit: int = MAX_STR) -> str:
 def collect(sample_seconds: float = SAMPLE_SECONDS) -> dict[str, Any]:
     mem = read_meminfo()
     devices = hwmon_paths()
-    cpu_temp, fan1_rpm, fan2_rpm = cpu_temp_and_fans(devices)
+    if "macsmc_hwmon" in devices:
+        fan1_rpm = _read_fan_input(devices["macsmc_hwmon"] / "fan1_input")
+        fan2_rpm = _read_fan_input(devices["macsmc_hwmon"] / "fan2_input")
+        cpu_temp, cpu_temp_label = temperature_reading(devices)
+    else:
+        cpu_temp, fan1_rpm, fan2_rpm = cpu_temp_and_fans(devices)
+        cpu_temp_label = "CPU temperature"
     gpu_name, gpu_load, gpu_temp = gpu_info()
     gpu_load_reason = ""
     if gpu_load is None:
@@ -1362,6 +1426,7 @@ def collect(sample_seconds: float = SAMPLE_SECONDS) -> dict[str, Any]:
     # Cross-exec sampler state: net/disk rates are deltas vs the previous
     # persisted sample; the bounded rings feed panel sparklines (KTD5).
     state = _stats_state()
+    _update_core_history(state, cpu_cores)
     now = time.time()
     net_now = _read_net_dev()
     disk_now = _read_diskstats()
@@ -1384,8 +1449,14 @@ def collect(sample_seconds: float = SAMPLE_SECONDS) -> dict[str, Any]:
         "ok": True,
         "cpu_name": _clip(cpu_name()),
         "cpu_load": cpu_load,
-        "cpu_cores": cpu_cores[:MAX_LIST],
+        "cpu_cores": [dict(core, history=list(state["core_history"][str(core["core"])]))
+                      for core in cpu_cores[:MAX_LIST]],
         "cpu_temp": _clip(cpu_temp, 16),
+        "cpu_temp_label": _clip(cpu_temp_label, 64),
+        "temp_warn_c": _proc_config()["temp_warn_c"],
+        "temp_critical_c": _proc_config()["temp_critical_c"],
+        "bar_metric": _proc_config()["bar_metric"],
+        "mem_pressure": read_memory_pressure(),
         "gpu_name": _clip(gpu_name),
         "gpu_load": gpu_load if gpu_load is not None else -1,
         "gpu_load_reason": _clip(gpu_load_reason, 80),

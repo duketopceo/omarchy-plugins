@@ -18,6 +18,7 @@ omarchy plugin enable lukedaduke.fan
 - Top memory/CPU processes with `j`/`k` selection and kill support
 - Fan modes: auto, low, medium, high, plus a user-editable custom curve
 - `omarchy-fan-daemon` runs the auto/custom curves and drives fan hwmon (`fan*_target` on Apple Silicon `macsmc_hwmon`, `pwm*` on `dell_smm`)
+- On Apple Silicon the temperature label identifies the hottest SMC sensor. Memory pressure shows the fraction of the last 10 seconds with tasks stalled on memory; unavailable readings show `--`.
 
 ## Fan helper setup
 
@@ -48,13 +49,20 @@ How it behaves:
   preset, or the custom curve. It only reads from the user runtime directory.
 - Fixed presets (low/med/high) need a live shell: the panel writes
   `$XDG_RUNTIME_DIR/omarchy-fan/heartbeat` every 30 s (no process spawn), and a
-  preset older than 120 s without a heartbeat falls back to the auto curve.
+  preset older than 120 s without a heartbeat returns control to firmware.
   Screen lock does not stop the heartbeat.
 - Whenever the helper stops, crashes, or is removed, the fans go back to
   firmware control (`macsmc_hwmon` `fan_control=N`, `dell_smm`
   `pwmN_enable=2`).
 - Control is offered only when the fan targets are actually writable; otherwise
   the badge shows `READ` and the mode buttons are hidden.
+- Target access does not prove the hardware accepts manual control. Status
+  distinguishes unverified controls from successful target writes and readback.
+  Some Dell systems have a write-only firmware switch, so their firmware
+  ownership cannot be independently verified. The helper leaves those systems
+  under firmware control and disables manual controls.
+- On Apple Silicon manual fan control requires both CPU/SoC and GPU temperature readings. If either is unavailable, or a fan write or hand-back cannot be verified, the helper reports control unavailable and attempts to return control to firmware.
+- The packaged sleep hook stops the helper before sleep and restarts it after resume when it was active. A failed hand-back is logged; systemd sleep hooks cannot guarantee that sleep is cancelled. On kernels that do not expose the required `fan_control` interface, hand-back remains unverified and the hook can report a failed stop.
 - The helper never writes the ACPI platform profile; power-profiles-daemon
   owns power profiles.
 
@@ -121,6 +129,8 @@ optional):
   path), `arg` (substring of the cmdline); all present keys must hold.
   Malformed entries are skipped with a warning, never fatal.
 - `min_mem_mb`, `top`, `find_max` — list sizing as before.
+- `temp_warn_c`, `temp_critical_c` — warning and red thresholds, defaulting to 65°C and 85°C. Set both to integers in ascending order between 0 and 115; invalid values use the defaults. These are display thresholds, not hardware limits.
+- `bar_metric` — choose `memory_temp` (default), `memory`, `cpu`, or `temperature` for the bar.
 
 Built-in naming already disambiguates the common look-alikes: Ollama's
 spawned `llama-server` shows as "Ollama Backend", while `llama.cpp` builds

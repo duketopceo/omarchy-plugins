@@ -239,6 +239,8 @@ def make_macsmc(root: Path, fan_control: str = "N") -> Path:
     hwmon = root / "sys/class/hwmon/hwmon2"
     hwmon.mkdir(parents=True)
     (hwmon / "name").write_text("macsmc_hwmon\n")
+    (hwmon / "temp1_input").write_text("35000\n")
+    (hwmon / "temp1_label").write_text("GPU Tg04\n")
     for name, value in {
         "fan1_min": "1499", "fan1_max": "4296",
         "fan2_min": "1499", "fan2_max": "4744",
@@ -265,6 +267,7 @@ def make_dell(root: Path, pwm1_mode: int = 0o644) -> Path:
 def set_temp(root: Path, celsius: int) -> None:
     zone = root / "sys/class/thermal/thermal_zone0"
     zone.mkdir(parents=True, exist_ok=True)
+    (zone / "type").write_text("cpu-test\n")
     (zone / "temp").write_text(f"{celsius * 1000}\n")
 
 
@@ -386,6 +389,7 @@ def test_unclean_exit_marker_hands_back_before_curve(tmp_path: Path) -> None:
     state = tmp_path / "run/omarchy-fan"
     state.mkdir(parents=True)
     (state / "running").write_text("1")
+    (state / "controlled-targets.json").write_text('["fan1_target", "fan2_target"]')
     _, h = helper(tmp_path)
     h.startup()
     assert fan_control_param(tmp_path) == "N"   # handed back first
@@ -760,20 +764,21 @@ def rpm1(pwm: int) -> int:
     return round(1499 + (4296 - 1499) * pwm / 255)
 
 
-def test_preset_expiry_falls_gradually(tmp_path: Path) -> None:
+def test_preset_expiry_returns_firmware_control(tmp_path: Path) -> None:
     for celsius in (50, 70):
         root = tmp_path / str(celsius)
         hwmon = make_macsmc(root)
         set_temp(root, celsius)
         rdir = request_mode(root, "high", heartbeat_age=1)
-        daemon, h = helper(root)
+        _, h = helper(root)
         h.startup()
         h.tick()
         assert (hwmon / "fan1_target").read_text() == "4296"
         stamp = time.time() - 150
         os.utime(rdir / "heartbeat", (stamp, stamp))
         assert h.tick() == "auto"
-        assert int((hwmon / "fan1_target").read_text()) >= rpm1(255 - daemon.PWM_FALL_STEP)
+        assert int((hwmon / "fan1_target").read_text()) == 0
+        assert fan_control_param(root) == "N"
 
 
 # --- Descriptor guards (fixture trees) --------------------------------------
@@ -907,3 +912,633 @@ def test_foreign_owned_dirs_are_ignored(tmp_path: Path, monkeypatch) -> None:
     assert daemon.get_requested_mode(os.getuid(), tmp_path) == "auto"
     assert daemon.heartbeat_age(os.getuid(), tmp_path) is None
     assert daemon.load_curve(os.getuid(), tmp_path) == daemon.DEFAULT_CURVE
+
+
+def test_macsmc_missing_control_parameter_is_not_reported_controllable(tmp_path: Path) -> None:
+    make_macsmc(tmp_path)
+    (tmp_path / "sys/module/macsmc_hwmon/parameters/fan_control").unlink()
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["mode"] != "high"
+
+
+def test_fan_target_write_failure_is_not_reported_success(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: False if path.name == "fan1_target" else original(path, value))
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["mode"] != "high"
+
+
+def test_fan_target_readback_mismatch_is_not_reported_success(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: True if path.name == "fan1_target" else original(path, value))
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["mode"] != "high"
+
+
+def test_apple_temperature_reports_hottest_sensor_label(tmp_path: Path) -> None:
+    stats = load(STATS, "fan_labeled_temperature")
+    hwmon = tmp_path / "macsmc"
+    hwmon.mkdir()
+    (hwmon / "temp1_input").write_text("45000")
+    (hwmon / "temp1_label").write_text("Battery")
+    (hwmon / "temp2_input").write_text("69000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    assert stats.temperature_reading({"macsmc_hwmon": hwmon})[1] == "SoC Die Temperature"
+    (hwmon / "temp2_label").unlink()
+    assert stats.temperature_reading({"macsmc_hwmon": hwmon})[1] == "temp2"
+
+
+def test_memory_pressure_parses_some_avg10_and_handles_missing(tmp_path: Path) -> None:
+    stats = load(STATS, "fan_memory_pressure")
+    path = tmp_path / "pressure"
+    path.write_text("some avg10=1.25 avg60=2.00 avg300=3.00 total=100\nfull avg10=0.20 avg60=0.00 avg300=0.00 total=50\n")
+    assert stats.read_memory_pressure(path) == 1.25
+    path.unlink()
+    assert stats.read_memory_pressure(path) is None
+
+
+def test_temperature_threshold_settings_validate_and_default(tmp_path: Path, monkeypatch) -> None:
+    stats = load(STATS, "fan_temperature_settings")
+    config = tmp_path / "resources.json"
+    config.write_text('{"temp_warn_c": 72, "temp_critical_c": 92}')
+    monkeypatch.setattr(stats, "CONFIG_PATH", config)
+    assert stats._proc_config()["temp_warn_c"] == 72
+    assert stats._proc_config()["temp_critical_c"] == 92
+    config.write_text('{"temp_warn_c": 100, "temp_critical_c": 50}')
+    stats._proc_config_cache = None
+    assert stats._proc_config()["temp_warn_c"] == 65
+    assert stats._proc_config()["temp_critical_c"] == 85
+
+
+def test_failed_fan_control_reports_requested_mode_and_reason(tmp_path: Path) -> None:
+    make_macsmc(tmp_path)
+    (tmp_path / "sys/module/macsmc_hwmon/parameters/fan_control").unlink()
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    data = status(tmp_path)
+    assert data["requested_mode"] == "high"
+    assert data["mode"] == "unavailable"
+    assert data["error"]
+    assert abs(data["updated_at"] - time.time()) < 10
+
+
+def test_core_history_is_bounded_and_roundtrips(tmp_path: Path, monkeypatch) -> None:
+    stats = load(STATS, "fan_core_history")
+    monkeypatch.setattr(stats, "_runtime_dir", lambda: tmp_path)
+    state = stats._empty_stats_state()
+    for i in range(70):
+        stats._update_core_history(state, [{"core": 0, "percent": i}, {"core": 1, "percent": 50}])
+    stats._save_stats_state(state)
+    restored = stats._load_stats_state()
+    assert list(restored["core_history"]["0"]) == list(range(10, 70))
+    assert len(restored["core_history"]["1"]) == 60
+
+
+def test_bar_display_setting_accepts_supported_choices(tmp_path: Path, monkeypatch) -> None:
+    stats = load(STATS, "fan_bar_settings")
+    config = tmp_path / "resources.json"
+    monkeypatch.setattr(stats, "CONFIG_PATH", config)
+    config.write_text('{"bar_metric": "cpu"}')
+    assert stats._proc_config()["bar_metric"] == "cpu"
+    stats._proc_config_cache = None
+    config.write_text('{"bar_metric": "unknown"}')
+    assert stats._proc_config()["bar_metric"] == "memory_temp"
+
+
+def test_failed_firmware_handoff_is_reported(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path, fan_control="Y")
+    set_temp(tmp_path, 35)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: False if path.name == "fan1_target" and value == "0" else original(path, value))
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["mode"] == "unavailable"
+
+
+def test_single_fan_mac_can_apply_fixed_mode(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    for suffix in ("target", "min", "max"):
+        (hwmon / f"fan2_{suffix}").unlink()
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    assert (hwmon / "fan1_target").read_text() == "4296"
+    assert not (hwmon / "fan2_target").exists()
+
+
+def test_failed_control_latches_and_reports_failed_handback(tmp_path: Path, monkeypatch) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    attempts = []
+    def fail_first_target(path: Path, value: str) -> bool:
+        if path.name == "fan1_target":
+            attempts.append(value)
+            return False
+        return original(path, value)
+    monkeypatch.setattr(daemon, "_write_attr", fail_first_target)
+    h.startup()
+    h.tick()
+    before = list(attempts)
+    h.tick()
+    assert all(value == "0" for value in attempts[len(before):])
+    assert status(tmp_path)["handback_ok"] is False
+    assert "hand-back failed" in status(tmp_path)["error"]
+
+
+def test_dell_ignored_pwm_write_is_not_reported_success(tmp_path: Path, monkeypatch) -> None:
+    make_dell(tmp_path)
+    set_temp(tmp_path, 70)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: True if path.name == "pwm1" else original(path, value))
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+
+
+def test_empty_core_sample_preserves_history(tmp_path: Path) -> None:
+    stats = load(STATS, "fan_core_history_empty")
+    state = stats._empty_stats_state()
+    stats._update_core_history(state, [{"core": 0, "percent": 50}])
+    stats._update_core_history(state, [])
+    assert list(state["core_history"]["0"]) == [50]
+
+
+def test_apple_temperature_value_and_label_use_same_snapshot(tmp_path: Path) -> None:
+    stats = load(STATS, "fan_temperature_snapshot")
+    hwmon = tmp_path / "macsmc"
+    hwmon.mkdir()
+    (hwmon / "temp1_input").write_text("68000")
+    (hwmon / "temp1_label").write_text("CPU")
+    (hwmon / "temp2_input").write_text("70000")
+    (hwmon / "temp2_label").write_text("GPU")
+    assert stats.temperature_reading({"macsmc_hwmon": hwmon}) == ("70°C", "GPU")
+
+
+def test_handback_command_fails_when_driver_rejects_release(tmp_path: Path, monkeypatch) -> None:
+    daemon = load_daemon("fan_handback_failure")
+    monkeypatch.setattr(daemon.FanHelper, "release_fans", lambda self: False)
+    assert daemon.main(["handback", "--root", str(tmp_path)]) != 0
+
+
+def test_dell_handback_requires_automatic_mode_readback(tmp_path: Path, monkeypatch) -> None:
+    daemon = load_daemon("fan_dell_handback_readback")
+    hwmon = make_dell(tmp_path)
+    (hwmon / "pwm1_enable").write_text("1")
+    original = daemon._write_attr
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: True if path.name == "pwm1_enable" else original(path, value))
+    assert daemon.hand_back("dell", hwmon, tmp_path) is False
+
+
+def test_helper_recovers_when_hwmon_appears_after_start(tmp_path: Path) -> None:
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    hwmon = make_macsmc(tmp_path)
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    assert (hwmon / "fan1_target").read_text() == "4296"
+
+
+def test_dell_handback_fails_without_matching_enable(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_dell_missing_enable")
+    hwmon = make_dell(tmp_path)
+    (hwmon / "pwm1_enable").unlink()
+    assert daemon.hand_back("dell", hwmon, tmp_path) is False
+
+
+def test_helper_recovers_when_fan_targets_appear_late(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    saved = {path.name: path.read_text() for path in hwmon.glob("fan*_target")}
+    for name in saved:
+        (hwmon / name).unlink()
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    for name, value in saved.items():
+        (hwmon / name).write_text(value)
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+
+
+def test_dell_control_does_not_write_without_enable(tmp_path: Path) -> None:
+    hwmon = make_dell(tmp_path)
+    (hwmon / "pwm1_enable").unlink()
+    set_temp(tmp_path, 70)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert (hwmon / "pwm1").read_text().strip() == "128"
+
+
+def test_macsmc_handback_does_not_succeed_without_targets(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_no_targets")
+    hwmon = make_macsmc(tmp_path)
+    for path in hwmon.glob("fan*_target"):
+        path.unlink()
+    assert daemon.hand_back("macsmc", hwmon, tmp_path) is False
+
+
+def test_failed_handback_is_retried_without_reapplying_speed(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    failed = {"speed": False, "release": False}
+    def flaky(path: Path, value: str) -> bool:
+        if path.name == "fan1_target" and value != "0" and not failed["speed"]:
+            failed["speed"] = True
+            return False
+        if path.name == "fan1_target" and value == "0" and not failed["release"]:
+            failed["release"] = True
+            return False
+        return original(path, value)
+    monkeypatch.setattr(daemon, "_write_attr", flaky)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["handback_ok"] is False
+    h.tick()
+    assert status(tmp_path)["handback_ok"] is True
+    assert status(tmp_path)["controllable"] is False
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_dell_all_discovered_fans_follow_preset(tmp_path: Path) -> None:
+    hwmon = make_dell(tmp_path)
+    (hwmon / "pwm3").write_text("128")
+    (hwmon / "pwm3_enable").write_text("2")
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    assert (hwmon / "pwm3").read_text() == "255"
+    assert (hwmon / "pwm3_enable").read_text() == "1"
+
+
+def test_partial_control_remembers_missing_target_for_handback(tmp_path: Path, monkeypatch) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = daemon._write_attr
+    def disappearing(path: Path, value: str) -> bool:
+        if path.name == "fan1_target" and value != "0":
+            (hwmon / "fan2_target").unlink(missing_ok=True)
+            return False
+        return original(path, value)
+    monkeypatch.setattr(daemon, "_write_attr", disappearing)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["handback_ok"] is False
+
+
+def test_disappearing_controlled_fan_causes_unverified_handback(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    (hwmon / "fan2_target").unlink()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["handback_ok"] is False
+
+
+def test_temperature_loss_hands_control_back(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    (tmp_path / "sys/class/thermal/thermal_zone0/temp").unlink()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert "temperature" in status(tmp_path)["error"].lower()
+    assert fan_control_param(tmp_path) == "N"
+    assert (hwmon / "fan1_target").read_text() == "0"
+
+
+def test_lost_hardware_latches_until_handback(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    (hwmon / "name").unlink()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["handback_ok"] is False
+    (hwmon / "name").write_text("macsmc_hwmon\n")
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["handback_ok"] is True
+
+
+def test_controlled_targets_survive_new_helper_for_handback(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    (hwmon / "fan2_target").unlink()
+    second = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    assert second.release_fans() is False
+
+
+def test_cool_battery_does_not_mask_missing_soc_sensor(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_primary_sensor")
+    hwmon = make_macsmc(tmp_path)
+    (hwmon / "temp1_input").write_text("35000")
+    (hwmon / "temp1_label").write_text("Battery Hotspot")
+    assert daemon.get_max_temp(tmp_path) is None
+    (hwmon / "temp2_input").write_text("120000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    assert daemon.get_max_temp(tmp_path) >= 120
+
+
+def test_new_fan_after_target_snapshot_is_not_controlled(tmp_path: Path, monkeypatch) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    original = h._record_targets
+    h.startup()
+    def record_then_add() -> None:
+        original()
+        (hwmon / "fan3_target").write_text("0")
+        (hwmon / "fan3_min").write_text("1499")
+        (hwmon / "fan3_max").write_text("4296")
+    monkeypatch.setattr(h, "_record_targets", record_then_add)
+    h.tick()
+    assert (hwmon / "fan3_target").read_text() == "0"
+
+
+def test_state_write_failure_releases_previously_controlled_fans(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert fan_control_param(tmp_path) == "Y"
+    def fail_record() -> None:
+        raise OSError("state storage unavailable")
+    monkeypatch.setattr(h, "_record_targets", fail_record)
+    h.tick()
+    assert fan_control_param(tmp_path) == "N"
+    assert status(tmp_path)["controllable"] is False
+    assert "state" in status(tmp_path)["error"].lower()
+
+
+def test_apple_battery_thermal_zone_is_not_a_control_sensor(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_battery_zone")
+    make_macsmc(tmp_path)
+    zone = tmp_path / "sys/class/thermal/thermal_zone0"
+    zone.mkdir(parents=True)
+    (zone / "type").write_text("macsmc-battery")
+    (zone / "temp").write_text("35000")
+    assert daemon.get_max_temp(tmp_path) is None
+
+
+def test_battery_zone_never_masks_missing_cpu_on_dell(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_dell_battery_zone")
+    make_dell(tmp_path)
+    zone = tmp_path / "sys/class/thermal/thermal_zone0"
+    zone.mkdir(parents=True)
+    (zone / "type").write_text("battery")
+    (zone / "temp").write_text("35000")
+    assert daemon.get_max_temp(tmp_path) is None
+
+
+def test_apple_hot_gpu_is_a_control_sensor(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_gpu_control_temp")
+    hwmon = make_macsmc(tmp_path)
+    (hwmon / "temp1_input").write_text("55000")
+    (hwmon / "temp1_label").write_text("SoC Die Temperature")
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("GPU Tg0D")
+    assert daemon.get_max_temp(tmp_path) == 95
+
+
+def test_unclean_exit_without_target_record_is_unverified(tmp_path: Path) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    state = tmp_path / "run/omarchy-fan"
+    state.mkdir(parents=True)
+    (state / "running").write_text("1")
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert status(tmp_path)["handback_ok"] is False
+
+
+def test_cpu_sensor_loss_is_not_masked_by_cool_gpu(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_gpu_only")
+    hwmon = make_macsmc(tmp_path)
+    (hwmon / "temp1_input").write_text("35000")
+    (hwmon / "temp1_label").write_text("GPU Tg04")
+    assert daemon.get_max_temp(tmp_path) is None
+
+
+def test_lost_previously_observed_gpu_sensor_hands_back(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    (hwmon / "temp1_input").write_text("70000")
+    (hwmon / "temp1_label").write_text("GPU Tg04")
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    (hwmon / "temp1_input").unlink()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_mac_without_gpu_temperature_does_not_take_control(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    (hwmon / "temp1_input").unlink()
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_partial_cpu_sensor_loss_hands_back(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    (hwmon / "temp2_input").unlink()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_sensor_loss_remains_unavailable_after_restart(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    h.shutdown()
+    (hwmon / "temp2_input").unlink()
+    restarted = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    restarted.startup()
+    restarted.tick()
+    assert status(tmp_path)["controllable"] is False
+
+
+def test_missing_sensor_state_after_restart_fails_closed(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    h.shutdown()
+    (hwmon / "temp2_input").unlink()
+    (tmp_path / "run/omarchy-fan-sensors/sensors.json").unlink()
+    restarted = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    restarted.startup()
+    restarted.tick()
+    assert status(tmp_path)["controllable"] is False
+
+
+def test_sensor_state_write_failure_never_enables_fans(tmp_path: Path, monkeypatch) -> None:
+    make_macsmc(tmp_path)
+    set_temp(tmp_path, 70)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    def fail_record() -> None:
+        raise OSError("sensor state unavailable")
+    monkeypatch.setattr(h, "_record_sensor_paths", fail_record)
+    h.tick()
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_relabeling_sensor_at_same_path_is_detected(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["controllable"] is True
+    (hwmon / "temp2_label").write_text("E-cluster Te00")
+    (hwmon / "temp2_input").write_text("40000")
+    h.tick()
+    assert status(tmp_path)["controllable"] is False
+
+
+def test_deleted_sensor_state_directory_fails_closed(tmp_path: Path) -> None:
+    import shutil
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    h.shutdown()
+    (hwmon / "temp2_input").unlink()
+    shutil.rmtree(tmp_path / "run/omarchy-fan-sensors")
+    restarted = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    restarted.startup()
+    restarted.tick()
+    assert status(tmp_path)["controllable"] is False
+
+
+def test_partial_cpu_sample_keeps_other_core_history() -> None:
+    stats = load(STATS, "fan_partial_core_history")
+    state = stats._empty_stats_state()
+    stats._update_core_history(state, [{"core": 0, "percent": 10}, {"core": 1, "percent": 20}])
+    stats._update_core_history(state, [{"core": 0, "percent": 30}])
+    assert list(state["core_history"]["1"]) == [20]
+
+
+def test_lost_sensor_baseline_does_not_recover_on_second_restart(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 65)
+    (hwmon / "temp2_input").write_text("95000")
+    (hwmon / "temp2_label").write_text("SoC Die Temperature")
+    request_mode(tmp_path, "auto", heartbeat_age=1)
+    daemon, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    h.shutdown()
+    (hwmon / "temp2_input").unlink()
+    (tmp_path / "run/omarchy-fan-sensors/sensors.json").unlink()
+    restarted = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    restarted.startup()
+    restarted.tick()
+    restarted.shutdown()
+    next_restart = daemon.FanHelper(root=tmp_path, uid=os.getuid())
+    next_restart.startup()
+    next_restart.tick()
+    assert status(tmp_path)["controllable"] is False

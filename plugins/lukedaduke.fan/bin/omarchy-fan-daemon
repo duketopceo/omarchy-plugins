@@ -25,6 +25,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -34,7 +35,7 @@ from pathlib import Path
 from typing import Callable
 
 # Must equal the PKGBUILD pkgver and Panel.qml expectedHelperVersion.
-HELPER_VERSION = "1.0.1"
+HELPER_VERSION = "1.0.2"
 
 DEFAULT_CURVE = [
     [0, 0],
@@ -152,27 +153,67 @@ def get_hwmon(root: Path = Path("/")) -> tuple[str, Path | None]:
     return "unknown", None
 
 
-def get_max_temp(root: Path = Path("/")) -> int:
-    temps: list[int] = []
+def _sensor_device_identity(path: Path) -> str:
+    """Use the backing device, not a transient hwmon class number."""
+    device = path.parent / "device"
+    resolved = str(device.resolve() if device.exists() else path.parent.resolve())
+    return re.sub(r"/(?:hwmon/hwmon\d+|thermal_zone\d+)$", "", resolved)
+
+
+def get_control_temperatures(root: Path = Path("/"), identities: set[str] | None = None) -> dict[str, int]:
+    temps: dict[str, int] = {}
+    zone_counts: dict[str, int] = {}
     for temp_file in glob.glob(str(_under(root, "/sys/class/thermal/thermal_zone*/temp"))):
         try:
-            val = int(Path(temp_file).read_text().strip())
+            path = Path(temp_file)
+            zone_type = (path.parent / "type").read_text().lower()
+            if not any(part in zone_type for part in ("cpu", "soc", "gpu", "package", "x86_pkg")):
+                continue
+            val = int(path.read_text().strip())
             if val > 1000:
                 val = round(val / 1000)
-            if 10 <= val <= 115:
-                temps.append(val)
+            if val >= 10:
+                group = "gpu" if "gpu" in zone_type else "cpu"
+                temps[group] = max(temps.get(group, 0), min(val, 200))
+                if identities is not None:
+                    identity = _sensor_device_identity(path) + ":" + zone_type.strip()
+                    zone_counts[identity] = zone_counts.get(identity, 0) + 1
+                    identities.add(identity + ":" + str(zone_counts[identity]))
         except (OSError, ValueError):
             continue
 
     for temp_file in glob.glob(str(_under(root, "/sys/class/hwmon/hwmon*/temp*_input"))):
         try:
-            val = round(int(Path(temp_file).read_text().strip()) / 1000)
-            if 10 <= val <= 115:
-                temps.append(val)
+            path = Path(temp_file)
+            device_name = (path.parent / "name").read_text().strip()
+            if device_name == "macsmc_hwmon":
+                label = path.with_name(path.name.replace("_input", "_label")).read_text().lower()
+                if not any(part in label for part in ("soc die", "p0-cluster", "p1-cluster", "e-cluster", "gpu tg")):
+                    continue
+                group = "gpu" if "gpu tg" in label else "cpu"
+            elif device_name not in {"coretemp", "k10temp", "zenpower", "dell_ddv"}:
+                continue
+            else:
+                group = "cpu"
+                label_path = path.with_name(path.name.replace("_input", "_label"))
+                try:
+                    label = label_path.read_text().strip().lower()
+                except OSError:
+                    label = path.name
+            val = round(int(path.read_text().strip()) / 1000)
+            if val >= 10:
+                temps[group] = max(temps.get(group, 0), min(val, 200))
+                if identities is not None:
+                    identities.add(_sensor_device_identity(path) + ":" + path.name + ":" + device_name + ":" + label.strip())
         except (OSError, ValueError):
             continue
 
-    return max(temps) if temps else 50
+    return temps
+
+
+def get_max_temp(root: Path = Path("/")) -> int | None:
+    temps = get_control_temperatures(root)
+    return max(temps.values()) if "cpu" in temps else None
 
 
 def _write_attr(path: Path, value: str) -> bool:
@@ -203,19 +244,47 @@ def fan_targets(hw_type: str, hwmon: Path | None) -> list[Path]:
     return []
 
 
+def _dell_global_enable(hwmon: Path) -> Path | None:
+    """Dell's BIOS-wide switch is the single, write-only pwm1_enable."""
+    enable = hwmon / "pwm1_enable"
+    try:
+        mode = enable.stat().st_mode
+    except OSError:
+        return None
+    if stat.S_ISREG(mode) and mode & 0o222 and not mode & 0o444:
+        return enable
+    return None
+
+
+def _dell_pwm_matches(requested: int, observed: int) -> bool:
+    # dell-smm-hwmon quantizes to two states normally, three on D520.
+    # The driver does not expose its detected state count in sysfs.
+    possible = {requested}
+    for max_state in (2, 3):
+        step = (255 + max_state - 1) // max_state
+        state = min(max_state, (requested + step // 2) // step)
+        possible.add(min(255, state * step))
+    return observed in possible
+
+
 def is_controllable(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> bool:
     """Control needs every fan target writable, not merely present."""
     targets = fan_targets(hw_type, hwmon)
     if not targets or not all(_can_write(t) for t in targets):
         return False
+    if hw_type == "dell":
+        global_enable = _dell_global_enable(hwmon)
+        enables = [global_enable] if global_enable else [t.with_name(t.name + "_enable") for t in targets]
+        if not all(_can_write(enable) for enable in enables):
+            return False
     if hw_type == "macsmc":
         param = _under(root, MACSMC_PARAM)
-        if param.exists() and not _can_write(param):
+        if not param.is_file() or not _can_write(param):
             return False
     return True
 
 
-def _macsmc_release(hwmon: Path | None, root: Path) -> None:
+def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     """Put the SMC fans back in automatic mode (best effort).
 
     macsmc-hwmon rejects fanN_target writes with -EOPNOTSUPP once fan_control
@@ -224,17 +293,24 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> None:
     drop control.
     """
     param = _under(root, MACSMC_PARAM)
+    targets = fan_targets("macsmc", hwmon)
+    success = param.is_file() and bool(targets)
     if param.is_file():
         try:
             current = param.read_text().strip()
         except OSError:
             current = ""
         if current != "Y":
-            _write_attr(param, "Y")
-    for target in fan_targets("macsmc", hwmon):
-        _write_attr(target, "0")
+            success = _write_attr(param, "Y") and success
+    for target in targets:
+        success = _write_attr(target, "0") and success
     if param.is_file():
-        _write_attr(param, "N")
+        success = _write_attr(param, "N") and success
+        try:
+            success = param.read_text().strip() == "N" and success
+        except OSError:
+            success = False
+    return success
 
 
 def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
@@ -257,18 +333,33 @@ def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
             pass
 
 
-def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> None:
+def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> bool:
     """Return the fans to firmware control."""
     if hw_type == "macsmc":
-        _macsmc_release(hwmon, root)
+        return _macsmc_release(hwmon, root)
     elif hw_type == "dell" and hwmon is not None:
-        for enable in sorted(hwmon.glob("pwm[0-9]_enable")):
-            _write_attr(enable, "2")
+        targets = fan_targets("dell", hwmon)
+        success = bool(targets)
+        global_enable = _dell_global_enable(hwmon)
+        enables = [global_enable] if global_enable else [target.with_name(target.name + "_enable") for target in targets]
+        for enable in enables:
+            if not enable.is_file():
+                success = False
+                continue
+            success = _write_attr(enable, "2") and success
+            if global_enable is None:
+                try:
+                    success = enable.read_text().strip() == "2" and success
+                except OSError:
+                    success = False
+        return success
+    return False
 
 
-def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/")) -> None:
+def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/"),
+                  targets: list[Path] | None = None, details: dict | None = None) -> bool:
     if not hwmon:
-        return
+        return False
 
     if hw_type == "macsmc":
         ctrl_param = _under(root, MACSMC_PARAM)
@@ -280,11 +371,12 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
         if pwm_val == 0:
             # Floor: firmware owns the fans. Already released when control is off.
             if ctrl != "N":
-                _macsmc_release(hwmon, root)
-            return
+                return _macsmc_release(hwmon, root)
+            return True
 
         if ctrl is not None and ctrl != "Y":
-            _write_attr(ctrl_param, "Y")
+            if not _write_attr(ctrl_param, "Y"):
+                return False
 
         def _get_limit(p: Path, default: int) -> int:
             try:
@@ -292,28 +384,70 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
             except (OSError, ValueError):
                 return default
 
-        f1_min, f1_max = _get_limit(hwmon / "fan1_min", 1499), _get_limit(hwmon / "fan1_max", 4296)
-        f2_min, f2_max = _get_limit(hwmon / "fan2_min", 1499), _get_limit(hwmon / "fan2_max", 4744)
-
         ratio = max(0.0, min(1.0, pwm_val / 255.0))
-        target1 = round(f1_min + (f1_max - f1_min) * ratio)
-        target2 = round(f2_min + (f2_max - f2_min) * ratio)
-
-        for name, value in (("fan1_target", target1), ("fan2_target", target2)):
+        targets = fan_targets("macsmc", hwmon) if targets is None else targets
+        success = True
+        for target in targets:
+            if not target.exists():
+                success = False
+                continue
+            prefix = target.name.removesuffix("_target")
+            minimum = _get_limit(hwmon / (prefix + "_min"), 1499)
+            maximum = _get_limit(hwmon / (prefix + "_max"), 4296)
+            value = round(minimum + (maximum - minimum) * ratio)
+            if details is not None:
+                details.setdefault("requested", {})[target.name] = value
             try:
-                os.chmod(hwmon / name, 0o644)
+                os.chmod(target, 0o644)
             except OSError:
                 pass
-            _write_attr(hwmon / name, str(value))
+            written = _write_attr(target, str(value))
+            try:
+                actual = int(target.read_text().strip())
+                if details is not None:
+                    details.setdefault("observed", {})[target.name] = actual
+                verified = abs(actual - value) <= 50
+            except (OSError, ValueError):
+                verified = False
+            success = written and verified and success
+        return success and bool(targets)
 
     elif hw_type == "dell":
-        for pwm_name, enable_name in [("pwm1", "pwm1_enable"), ("pwm2", "pwm2_enable")]:
-            en_path = hwmon / enable_name
-            if en_path.is_file():
-                _write_attr(en_path, "1")
-            p_path = hwmon / pwm_name
+        success = True
+        targets = fan_targets("dell", hwmon) if targets is None else targets
+        global_enable = _dell_global_enable(hwmon)
+        if global_enable is not None:
+            success = _write_attr(global_enable, "1")
+            if not success:
+                return False
+        for p_path in targets:
+            en_path = hwmon / (p_path.name + "_enable")
+            if global_enable is None and not en_path.is_file():
+                success = False
+                continue
+            if global_enable is None:
+                enabled = _write_attr(en_path, "1")
+                try:
+                    enabled = en_path.read_text().strip() == "1" and enabled
+                except OSError:
+                    enabled = False
+                if not enabled:
+                    success = False
+                    continue
             if p_path.is_file():
-                _write_attr(p_path, str(max(0, min(255, pwm_val))))
+                requested_pwm = max(0, min(255, pwm_val))
+                if details is not None:
+                    details.setdefault("requested", {})[p_path.name] = requested_pwm
+                success = _write_attr(p_path, str(requested_pwm)) and success
+                try:
+                    observed = int(p_path.read_text().strip())
+                    if details is not None:
+                        details.setdefault("observed", {})[p_path.name] = observed
+                    success = _dell_pwm_matches(requested_pwm, observed) and success
+                except (OSError, ValueError):
+                    success = False
+        return success and bool(targets)
+    return False
 
 
 def _open_owned_dir(path: Path, uid: int) -> int | None:
@@ -474,6 +608,19 @@ class FanHelper:
         self.smoother = FanSmoother()
         self.state_dir = _under(self.root, STATE_DIR)
         self._last_status: bytes | None = None
+        self._control_failed = False
+        self._handback_ok: bool | None = None
+        self._handback_verified: bool | None = None
+        self._target_accessible = False
+        self._manual_control_verified: bool | None = None
+        self._target_details: dict = {}
+        self._expired_handback = False
+        self._attempted_targets: set[str] = set()
+        self._sensor_groups_seen: set[str] = set()
+        self._sensor_paths_seen: set[str] = set()
+        self._sensor_state_valid = True
+        self.sensor_state_dir = _under(self.root, "run/omarchy-fan-sensors")
+        self.sensor_baseline_marker = _under(self.root, "run/omarchy-fan-sensor-baseline")
 
     # --- state dir (root-owned) -------------------------------------------
 
@@ -502,6 +649,78 @@ class FanHelper:
     def _marker_exists(self) -> bool:
         return (self.state_dir / MARKER_NAME).exists()
 
+    def _record_targets(self) -> None:
+        self._publish("controlled-targets.json", json.dumps(sorted(self._attempted_targets)).encode())
+
+    def _sensor_dirfd(self) -> int:
+        os.makedirs(self.sensor_state_dir, mode=0o700, exist_ok=True)
+        fd = _open_owned_dir(self.sensor_state_dir, os.geteuid())
+        if fd is None:
+            raise PermissionError("sensor state directory is not helper-owned")
+        return fd
+
+    def _load_sensor_paths(self) -> set[str]:
+        initialized = self.sensor_state_dir.exists() or self.sensor_baseline_marker.exists()
+        dirfd = self._sensor_dirfd()
+        try:
+            try:
+                fd = os.open("sensors.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dirfd)
+            except FileNotFoundError:
+                if initialized:
+                    raise ValueError("initialized sensor state is missing")
+                return set()
+            with os.fdopen(fd, "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_size > 65536:
+                    raise ValueError("invalid sensor state")
+                data = json.loads(stream.read(65537))
+            if not isinstance(data, list) or any(not isinstance(item, str) for item in data):
+                raise ValueError("invalid sensor state")
+            return set(data)
+        finally:
+            os.close(dirfd)
+
+    def _record_sensor_paths(self) -> None:
+        dirfd = self._sensor_dirfd()
+        try:
+            name = f".sensors.{os.getpid()}.tmp"
+            fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dirfd)
+            try:
+                os.write(fd, json.dumps(sorted(self._sensor_paths_seen)).encode())
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.rename(name, "sensors.json", src_dir_fd=dirfd, dst_dir_fd=dirfd)
+        finally:
+            os.close(dirfd)
+        fd = os.open(self.sensor_baseline_marker, os.O_WRONLY | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+                raise PermissionError("invalid sensor baseline marker")
+        finally:
+            os.close(fd)
+
+    def _read_targets(self) -> set[str] | None:
+        try:
+            dirfd = self._state_dirfd()
+            try:
+                fd = os.open("controlled-targets.json", os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dirfd)
+                with os.fdopen(fd, "rb") as stream:
+                    info = os.fstat(stream.fileno())
+                    if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_size > 4096:
+                        return None
+                    data = json.loads(stream.read(4097))
+            finally:
+                os.close(dirfd)
+        except FileNotFoundError:
+            return None if self._marker_exists() else set()
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, list) or any(not isinstance(name, str) or "/" in name for name in data):
+            return None
+        return set(data)
+
     def _remove_marker(self) -> None:
         try:
             dirfd = self._state_dirfd()
@@ -514,9 +733,18 @@ class FanHelper:
         finally:
             os.close(dirfd)
 
-    def write_status(self, mode: str, controllable: bool, hw_type: str) -> None:
+    def write_status(self, mode: str, controllable: bool, hw_type: str, requested: str, error: str) -> None:
         payload = json.dumps(
-            {"version": HELPER_VERSION, "mode": mode, "controllable": controllable, "hw": hw_type},
+            {"version": HELPER_VERSION, "mode": mode, "requested_mode": requested,
+             "controllable": controllable, "hw": hw_type, "error": error,
+             "target_accessible": self._target_accessible,
+             "manual_control_verified": self._manual_control_verified,
+             "requested_targets": self._target_details.get("requested", {}),
+             "observed_targets": self._target_details.get("observed", {}),
+             "handback_ok": None if self._handback_ok is True and self._handback_verified is False else self._handback_ok,
+             "handback_accepted": self._handback_ok,
+             "handback_verified": self._handback_verified,
+             "updated_at": self.clock()},
             sort_keys=True,
         ).encode()
         if payload != self._last_status:
@@ -525,19 +753,57 @@ class FanHelper:
 
     # --- lifecycle --------------------------------------------------------
 
-    def release_fans(self) -> None:
+    def release_fans(self) -> bool:
         hw_type, hwmon = get_hwmon(self.root)
-        hand_back(hw_type, hwmon, self.root)
+        expected = self._read_targets()
+        result = hand_back(hw_type, hwmon, self.root)
+        self._handback_verified = bool(result and not (hw_type == "dell" and hwmon and _dell_global_enable(hwmon)))
+        if expected is None or not expected.issubset({target.name for target in fan_targets(hw_type, hwmon)}):
+            return False
+        if result and self._handback_verified:
+            self._attempted_targets.clear()
+            self._record_targets()
+        return result
 
     def startup(self) -> None:
+        try:
+            self._sensor_paths_seen = self._load_sensor_paths()
+            self._record_sensor_paths()
+        except (OSError, ValueError):
+            self._control_failed = True
+            self._handback_ok = False
+            self._sensor_state_valid = False
         if self._marker_exists():
             # The last run never reached shutdown(): fans may be pinned.
-            self.release_fans()
+            if not self.release_fans() or not self._handback_verified:
+                self._attempted_targets = self._read_targets() or set()
+                self._control_failed = True
+                self._handback_ok = False
+        else:
+            self._record_targets()
         self._publish(MARKER_NAME, f"{os.getpid()}\n".encode())
 
-    def shutdown(self) -> None:
-        self.release_fans()
-        self._remove_marker()
+    def shutdown(self) -> bool:
+        hw_type, hwmon = get_hwmon(self.root)
+        self._target_accessible = False
+        self.write_status("unavailable", False, hw_type, "auto", "Helper stopped; firmware hand-back pending")
+        no_recorded_targets = ((self.state_dir / "controlled-targets.json").exists()
+                               and self._read_targets() == set())
+        if no_recorded_targets and hw_type == "dell" and hwmon and _dell_global_enable(hwmon):
+            # This driver's write-only BIOS switch cannot confirm ownership.
+            # No targets were recorded, so leave the firmware untouched.
+            self._handback_ok = None
+            self._handback_verified = None
+        else:
+            self._handback_ok = self.release_fans()
+        released = bool(self._handback_ok and self._handback_verified)
+        if released or no_recorded_targets:
+            self._remove_marker()
+        self.write_status("unavailable", False, hw_type, "auto",
+                          "Helper stopped" if released
+                          else "Helper stopped; no controlled targets recorded" if no_recorded_targets
+                          else "Helper stopped; firmware hand-back unverified")
+        return released or no_recorded_targets
 
     def tick(self) -> str:
         hw_type, hwmon = get_hwmon(self.root)
@@ -551,12 +817,58 @@ class FanHelper:
         finally:
             if dirfd is not None:
                 os.close(dirfd)
+        if hw_type == "dell" and hwmon is not None and _dell_global_enable(hwmon):
+            if self._handback_ok is False and self._attempted_targets:
+                self._handback_ok = self.release_fans()
+            self._target_accessible = False
+            self.write_status("unavailable", False, hw_type, requested,
+                              "Fan control unavailable: Dell firmware switch is write-only; hand-back cannot be verified")
+            return "unavailable"
         mode = effective_mode(requested, beat_age)
-        temp = self.smoother.smooth_temp(get_max_temp(self.root))
+        expired = requested in PRESET_PWM and mode == "auto"
+        if expired:
+            if not self._expired_handback:
+                self._handback_ok = self.release_fans()
+                self._expired_handback = self._handback_ok
+            self._target_accessible = False
+            self._manual_control_verified = None
+            confirmed = self._handback_ok and self._handback_verified
+            self.write_status("auto" if confirmed else "unavailable", False, hw_type, requested,
+                              "Preset heartbeat expired; firmware controls fans" if self._handback_ok and self._handback_verified
+                              else "Preset heartbeat expired; firmware hand-back unverified")
+            return "auto" if confirmed else "unavailable"
+        self._expired_handback = False
+        sensor_paths: set[str] = set()
+        temperatures = get_control_temperatures(self.root, sensor_paths)
+        available_groups = set(temperatures)
+        measured_temp = (max(temperatures.values())
+                         if self._sensor_state_valid and "cpu" in temperatures and (hw_type != "macsmc" or "gpu" in temperatures)
+                         and self._sensor_groups_seen.issubset(available_groups)
+                         and self._sensor_paths_seen.issubset(sensor_paths)
+                         else None)
+        self._sensor_groups_seen.update(available_groups)
+        if self._sensor_state_valid and not sensor_paths.issubset(self._sensor_paths_seen):
+            previous_paths = self._sensor_paths_seen.copy()
+            self._sensor_paths_seen.update(sensor_paths)
+            try:
+                self._record_sensor_paths()
+            except OSError:
+                self._sensor_paths_seen = previous_paths
+                measured_temp = None
+        if measured_temp is None:
+            self._target_accessible = False
+            if (self._attempted_targets and self._handback_ok is not True) or self._handback_ok is False:
+                self._handback_ok = self.release_fans()
+                self._control_failed = True
+            self.write_status("unavailable", False, hw_type, requested,
+                              "Temperature unavailable; firmware hand-back unverified"
+                              if self._handback_ok is False or self._handback_verified is False else "Temperature unavailable")
+            return "unavailable"
+        temp = self.smoother.smooth_temp(measured_temp)
 
         if mode in PRESET_PWM:
             pwm = PRESET_PWM[mode]
-            # Keep the smoother in step so an expiring preset falls gradually.
+            # Keep the smoother in step if the user selects a curve next.
             self.smoother.pwm = pwm
         elif mode == "custom":
             pwm = self.smoother.slew_pwm(curve_pwm(temp, load_curve(uid, self.root)))
@@ -564,15 +876,64 @@ class FanHelper:
             mode = "auto"
             pwm = self.smoother.slew_pwm(curve_pwm(temp, AUTO_CURVE))
 
-        controllable = is_controllable(hw_type, hwmon, self.root)
-        if not controllable and hw_type == "macsmc":
+        controllable = not self._control_failed and is_controllable(hw_type, hwmon, self.root)
+        attempted = False
+        if (not controllable and not self._control_failed and hw_type == "macsmc"
+                and fan_targets(hw_type, hwmon) and _under(self.root, MACSMC_PARAM).is_file()):
             # Gate check fails before set_fan_speed's own unlock can run
             # (targets probe 0444, fan_control=N at boot) — acquire, recheck.
             _macsmc_acquire(hwmon, self.root)
+            attempted = True
             controllable = is_controllable(hw_type, hwmon, self.root)
+        self._target_accessible = controllable
         if controllable:
-            set_fan_speed(hw_type, hwmon, pwm, self.root)
-        self.write_status(mode, controllable, hw_type)
+            attempted = True
+            targets = fan_targets(hw_type, hwmon)
+            visible = {target.name for target in targets}
+            if not self._attempted_targets.issubset(visible):
+                controllable = False
+            else:
+                self._attempted_targets.update(visible)
+                try:
+                    self._record_targets()
+                except OSError as exc:
+                    self._handback_ok = hand_back(hw_type, hwmon, self.root) and self._attempted_targets.issubset(
+                        {target.name for target in fan_targets(hw_type, hwmon)})
+                    self._handback_verified = bool(self._handback_ok and not (hw_type == "dell" and hwmon and _dell_global_enable(hwmon)))
+                    self._control_failed = True
+                    message = "Fan control state unavailable; firmware hand-back " + ("completed" if self._handback_verified else "unverified")
+                    print(f"omarchy-fan-daemon: {message}: {exc}", file=sys.stderr)
+                    self.write_status("unavailable", False, hw_type, requested, message)
+                    return "unavailable"
+                self._target_details = {}
+                if pwm != 0:
+                    self._handback_ok = None
+                    self._handback_verified = None
+                controllable = set_fan_speed(hw_type, hwmon, pwm, self.root, targets, self._target_details)
+                controllable = controllable and self._attempted_targets.issubset(
+                    {target.name for target in fan_targets(hw_type, hwmon)})
+                if pwm != 0:
+                    self._manual_control_verified = controllable
+                    if (controllable and hw_type == "dell"
+                            and (_dell_global_enable(hwmon) is not None
+                                 or self._target_details.get("requested") != self._target_details.get("observed"))):
+                        self._manual_control_verified = None
+                if controllable and pwm == 0 and hw_type == "macsmc":
+                    self._attempted_targets.clear()
+                    self._record_targets()
+        error = ""
+        if not controllable:
+            if self._attempted_targets and not self._control_failed:
+                attempted = True
+            if attempted and not self._control_failed:
+                self._handback_ok = self.release_fans()
+                self._control_failed = True
+            elif self._control_failed and self._handback_ok is False:
+                self._handback_ok = self.release_fans()
+            mode = "unavailable"
+            error = ("Fan control unavailable; firmware hand-back failed"
+                     if self._handback_ok is False else "Fan control unavailable or target write could not be verified")
+        self.write_status(mode, controllable, hw_type, requested, error)
         return mode
 
 
@@ -675,7 +1036,10 @@ def main(argv: list[str] | None = None) -> int:
         return 78
 
     if args.command == "handback":
-        FanHelper(root=root).release_fans()
+        helper = FanHelper(root=root)
+        if not helper.shutdown():
+            print("omarchy-fan-daemon: firmware hand-back could not be verified", file=sys.stderr)
+            return 1
         return 0
     if args.command == "migrate-legacy-unit":
         if not migrate_legacy_unit(root):
