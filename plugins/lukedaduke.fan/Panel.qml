@@ -25,6 +25,11 @@ Panel {
   property int swapPct: 0
   property string ramInfo: ""
   property string cpuTemp: "--"
+  property string cpuTempLabel: "Temperature"
+  property real memPressure: -1
+  property int tempWarnC: 65
+  property int tempCriticalC: 85
+  property string barMetric: "memory_temp"
   property string gpuName: "GPU"
   property int gpuLoad: -1
   property string gpuLoadReason: ""
@@ -45,12 +50,14 @@ Panel {
   // Fan control is owned by the omarchy-fan-helper package (root, from
   // /usr/lib/omarchy-fan). The plugin never installs or elevates it: it only
   // reads the helper's status and asks for a package install/update.
-  readonly property string expectedHelperVersion: "1.0.1"
+  readonly property string expectedHelperVersion: "1.0.2"
   // "missing" | "outdated" | "ok"
   property string helperState: "missing"
   property string helperVersion: ""
   property bool helperControllable: false
+  property var manualControlVerified: null
   property string helperMode: ""
+  property string helperError: ""
   // A mode the user just requested; the helper status lags by up to one tick,
   // so readHelperStatus must not revert currentMode until it catches up.
   property string pendingMode: ""
@@ -142,6 +149,10 @@ Panel {
         raw = ""
       }
     }
+    root.applyHelperStatus(raw, Date.now())
+  }
+
+  function applyHelperStatus(raw, now) {
     var data = null
     if (raw.length > 0 && raw.length < 4096) {
       try {
@@ -154,17 +165,78 @@ Panel {
       root.helperState = "missing"
       root.helperVersion = ""
       root.helperControllable = false
+      root.manualControlVerified = null
       root.helperMode = ""
       return
     }
     root.helperVersion = clipStr(data.version, 24)
     root.helperState = root.helperVersion === root.expectedHelperVersion ? "ok" : "outdated"
+    if (root.helperState === "ok" && (typeof data.updated_at !== "number" || now / 1000 - data.updated_at > 15))
+      root.helperState = "stale"
     root.helperControllable = data.controllable === true
+    root.manualControlVerified = typeof data.manual_control_verified === "boolean" ? data.manual_control_verified : null
+    root.helperError = clipStr(data.error || "", 160)
     root.helperMode = clipStr(data.mode, 24).trim()
-    if (root.pendingMode.length > 0 && (root.helperMode === root.pendingMode || Date.now() > root.pendingUntil))
+    if (root.pendingMode.length > 0 && (root.helperMode === root.pendingMode || now > root.pendingUntil))
       root.pendingMode = ""
     if (root.helperModeActive && root.pendingMode.length === 0)
       root.currentMode = root.helperMode
+  }
+
+  function handlePanelKey(event) {
+    if (root.findMode) {
+      if (event.key === Qt.Key_Escape) {
+        root.findMode = false
+        root.procFilter = ""
+        root.disarmKill()
+        event.accepted = true
+      } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+        root.findMode = false
+        event.accepted = true
+      } else if (event.key === Qt.Key_Backspace) {
+        root.procFilter = root.procFilter.slice(0, -1)
+        event.accepted = true
+      } else if (event.key === Qt.Key_Down) {
+        root.selectedProc = Math.min(root.procList.length - 1, root.selectedProc + 1)
+        event.accepted = true
+      } else if (event.key === Qt.Key_Up) {
+        root.selectedProc = Math.max(0, root.selectedProc - 1)
+        event.accepted = true
+      } else if (event.key === Qt.Key_X && (event.modifiers & Qt.ControlModifier) && root.procList[root.selectedProc]) {
+        root.armKill(root.procList[root.selectedProc])
+        event.accepted = true
+      } else if (event.text && event.text.length === 1) {
+        // In find mode every printable char types into the filter —
+        // including 'x' (kill stays available via Ctrl+X or the row button).
+        root.procFilter += event.text
+        event.accepted = true
+      }
+      return
+    }
+    if (event.key === Qt.Key_Slash) {
+      root.findMode = true
+      event.accepted = true
+    } else if (event.key === Qt.Key_J) {
+      root.selectedProc = Math.min(root.procList.length - 1, root.selectedProc + 1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_K) {
+      root.selectedProc = Math.max(0, root.selectedProc - 1)
+      event.accepted = true
+    } else if (event.key === Qt.Key_X && root.procList[root.selectedProc]) {
+      root.armKill(root.procList[root.selectedProc])
+      event.accepted = true
+    } else if (event.key === Qt.Key_B) {
+      root.btop()
+      event.accepted = true
+    } else if (event.key === Qt.Key_Escape && (root.procFilter.length > 0 || root.armedPid > 0)) {
+      // Clears the filter first, then disarms — one Esc handles both.
+      root.procFilter = ""
+      root.disarmKill()
+      event.accepted = true
+    } else if (event.key === Qt.Key_Escape) {
+      root.close()
+      event.accepted = true
+    }
   }
 
   function helperHint() {
@@ -172,8 +244,16 @@ Panel {
       return "Fan control: install the omarchy-fan-helper package and run 'systemctl enable --now omarchy-fan-daemon.service'"
     if (root.helperState === "outdated")
       return "Fan control: update the omarchy-fan-helper package (have " + (root.helperVersion || "?") + ", need " + root.expectedHelperVersion + ")"
+    if (root.helperState === "stale")
+      return "Fan control unavailable: helper status is stale"
     if (!root.helperControllable)
-      return "Fan control: no writable fan target here"
+      return root.helperError || "Fan control unavailable: target could not be verified"
+    if (root.helperError)
+      return root.helperError
+    if (root.manualControlVerified === null)
+      return "Manual fan control has not yet been verified"
+    if (!root.manualControlVerified)
+      return "The last manual fan control attempt could not be verified"
     return "Helper " + root.helperVersion
   }
 
@@ -182,7 +262,6 @@ Panel {
     // whenever a helper is present (e.g. version drift with a pinned preset).
     if (!mode || !(root.fanControl || (mode === "auto" && root.helperState !== "missing")))
       return
-    currentMode = mode
     root.pendingMode = mode
     root.pendingUntil = Date.now() + 6000
     Quickshell.execDetached([root.py, root.pluginRoot + "/bin/omarchy-fan-set", mode])
@@ -192,7 +271,6 @@ Panel {
   function setCustom(name) {
     if (!root.fanControl)
       return
-    currentMode = "custom"
     root.pendingMode = "custom"
     root.pendingUntil = Date.now() + 6000
     customName = name
@@ -568,9 +646,9 @@ Panel {
     var t = parseInt(tempStr)
     if (isNaN(t))
       return root.muted
-    if (t >= 85)
+    if (t >= root.tempCriticalC)
       return root.urgent
-    if (t >= 65)
+    if (t >= root.tempWarnC)
       return root.accent
     return root.fg
   }
@@ -615,7 +693,7 @@ Panel {
           }
           root.fetchError = ""
           // The helper's effective mode wins: an expired preset shows as auto.
-          if (data.fan_mode && !root.helperModeActive)
+          if (data.fan_mode && root.helperState === "missing")
             root.currentMode = clipStr(data.fan_mode, 24).trim()
           if (data.cpu_name)
             root.cpuName = clipStr(data.cpu_name)
@@ -641,6 +719,11 @@ Panel {
             root.ramInfo = clipStr(data.ram_info)
           if (data.cpu_temp)
             root.cpuTemp = clipStr(data.cpu_temp, 16)
+          root.cpuTempLabel = clipStr(data.cpu_temp_label || "Temperature", 64)
+          root.memPressure = typeof data.mem_pressure === "number" ? data.mem_pressure : -1
+          root.tempWarnC = data.temp_warn_c === undefined ? 65 : data.temp_warn_c
+          root.tempCriticalC = data.temp_critical_c === undefined ? 85 : data.temp_critical_c
+          root.barMetric = clipStr(data.bar_metric || "memory_temp", 24)
           if (data.gpu_name)
             root.gpuName = clipStr(data.gpu_name)
           if (data.gpu_load !== undefined) {
@@ -898,11 +981,13 @@ Panel {
     id: button
     anchors.fill: parent
     bar: root.bar
-    text: "󰍛 " + root.memUsed + "G " + root.cpuTemp
+    text: "󰍛 " + (root.barMetric === "cpu" ? root.cpuLoad + "%" :
+          root.barMetric === "memory" ? root.memUsed + "G" :
+          root.barMetric === "temperature" ? root.cpuTemp : root.memUsed + "G " + root.cpuTemp)
     fontSize: Style.font.bodySmall
-    active: root.memPct >= 80 || root.currentMode === "high" || (root.currentMode === "auto" && parseInt(root.cpuTemp) >= 60)
-    activeColor: root.memPct >= 85 || parseInt(root.cpuTemp) >= 65 ? root.urgent : (root.bar ? root.bar.barForeground : Commons.Color.foreground)
-    tooltipText: "RAM " + root.memUsed + "/" + root.memTotal + "G · CPU " + root.cpuLoad + "% " + root.cpuTemp + " · GPU " + root.gpuTemp + (root.gpuPowerW >= 0 ? " " + root.gpuPowerW.toFixed(0) + "W" : "") + (root.gpuClients.length > 0 ? " (" + root.gpuClients.length + " procs)" : "") + " · SSD " + root.nvmeTemp + (root.fanControl ? " · right-click cycles fan · middle btop" : " · fan control unavailable")
+    active: root.memPct >= 80 || parseInt(root.cpuTemp) >= root.tempWarnC
+    activeColor: root.memPct >= 85 || parseInt(root.cpuTemp) >= root.tempCriticalC ? root.urgent : root.accent
+    tooltipText: "RAM " + root.memUsed + "/" + root.memTotal + "G · CPU " + root.cpuLoad + "% · " + root.cpuTempLabel + " " + root.cpuTemp + " · GPU " + root.gpuTemp + (root.gpuPowerW >= 0 ? " " + root.gpuPowerW.toFixed(0) + "W" : "") + (root.gpuClients.length > 0 ? " (" + root.gpuClients.length + " procs)" : "") + " · SSD " + root.nvmeTemp + (root.fanControl ? " · right-click cycles fan · middle btop" : " · fan control unavailable")
     horizontalMargin: 4.0
     onPressed: function (buttonCode) {
       if (buttonCode === Qt.RightButton)
@@ -924,59 +1009,7 @@ Panel {
     open: root.opened
     contentWidth: panel.fittedContentWidth(Style.space(340), 420)
     contentHeight: panel.fittedContentHeight(mainColumn.implicitHeight, 720)
-    Keys.onPressed: function (event) {
-      if (root.findMode) {
-        if (event.key === Qt.Key_Escape) {
-          root.findMode = false
-          root.procFilter = ""
-          root.disarmKill()
-          event.accepted = true
-        } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-          root.findMode = false
-          event.accepted = true
-        } else if (event.key === Qt.Key_Backspace) {
-          root.procFilter = root.procFilter.slice(0, -1)
-          event.accepted = true
-        } else if (event.key === Qt.Key_Down || event.key === Qt.Key_J) {
-          root.selectedProc = Math.min(root.procList.length - 1, root.selectedProc + 1)
-          event.accepted = true
-        } else if (event.key === Qt.Key_Up || event.key === Qt.Key_K) {
-          root.selectedProc = Math.max(0, root.selectedProc - 1)
-          event.accepted = true
-        } else if (event.key === Qt.Key_X && (event.modifiers & Qt.ControlModifier) && root.procList[root.selectedProc]) {
-          root.armKill(root.procList[root.selectedProc])
-          event.accepted = true
-        } else if (event.text && event.text.length === 1) {
-          // In find mode every printable char types into the filter —
-          // including 'x' (kill stays available via Ctrl+X or the row button).
-          root.procFilter += event.text
-          event.accepted = true
-        }
-        return
-      }
-      if (event.key === Qt.Key_Slash) {
-        root.findMode = true
-        event.accepted = true
-      } else if (event.key === Qt.Key_J) {
-        root.selectedProc = Math.min(root.procList.length - 1, root.selectedProc + 1)
-        event.accepted = true
-      } else if (event.key === Qt.Key_K) {
-        root.selectedProc = Math.max(0, root.selectedProc - 1)
-        event.accepted = true
-      } else if (event.key === Qt.Key_X && root.procList[root.selectedProc]) {
-        root.armKill(root.procList[root.selectedProc])
-        event.accepted = true
-      } else if (event.key === Qt.Key_B) {
-        root.btop()
-        event.accepted = true
-      } else if (event.key === Qt.Key_Escape && (root.procFilter.length > 0 || root.armedPid > 0)) {
-        // Clears the filter first, then disarms — one Esc handles both.
-        root.procFilter = ""
-        root.disarmKill()
-        event.accepted = true
-      }
-    }
-
+    focusTarget: scrollView
     // The card stack can exceed the panel's 720px cap — wrap it in a
     // Flickable so expanded drill-downs scroll instead of pushing the fan
     // controls and process list below the fold.
@@ -987,6 +1020,9 @@ Panel {
       contentHeight: mainColumn.implicitHeight
       clip: true
       boundsBehavior: Flickable.StopAtBounds
+      focus: true
+      Keys.priority: Keys.BeforeItem
+      Keys.onPressed: function(event) { root.handlePanelKey(event) }
 
       Column {
         id: mainColumn
@@ -1024,7 +1060,7 @@ Panel {
           Text {
             id: modeLabel
             anchors.centerIn: parent
-            text: root.fanControl ? (root.currentMode === "custom" ? root.customName.toUpperCase() : root.currentMode.toUpperCase()) : "READ"
+            text: root.fanControl ? (root.pendingMode.length > 0 ? "APPLYING" : (root.currentMode === "custom" ? root.customName.toUpperCase() : root.currentMode.toUpperCase())) : "READ"
             textFormat: Text.PlainText
             color: Commons.Color.background
             font.pixelSize: Style.font.bodySmall
@@ -1122,7 +1158,7 @@ Panel {
           Text {
             textFormat: Text.PlainText
             width: parent.width
-            text: "avail " + root.memAvail + "G · swap " + root.swapUsed + "/" + root.swapTotal + "G" + (root.ramInfo ? " · " + root.ramInfo : "")
+            text: "avail " + root.memAvail + "G · swap " + root.swapUsed + "/" + root.swapTotal + "G · pressure " + (root.memPressure >= 0 ? root.memPressure.toFixed(1) + "%" : "--") + (root.ramInfo ? " · " + root.ramInfo : "")
             color: root.muted
             font.pixelSize: Style.font.bodySmall
             elide: Text.ElideRight
@@ -1280,6 +1316,18 @@ Panel {
                     radius: parent.radius
                     width: parent.width * Math.max(0, Math.min(1, modelData.percent / 100.0))
                   }
+                  Canvas {
+                    id: coreSpark
+                    anchors.fill: parent
+                    visible: Array.isArray(modelData.history) && modelData.history.length > 1
+                    onPaint: root.paintSparkline(getContext("2d"), width, height, modelData.history, root.accent, 100)
+                    onVisibleChanged: if (visible) requestPaint()
+                    onWidthChanged: requestPaint()
+                    Connections {
+                      target: root
+                      function onCpuCoresChanged() { if (coreSpark.visible) coreSpark.requestPaint() }
+                    }
+                  }
                   Text {
                     textFormat: Text.PlainText
                     anchors.centerIn: parent
@@ -1339,7 +1387,9 @@ Panel {
             Column {
               spacing: Style.space(2)
               Text {
-                text: "CPU"
+                text: root.cpuTempLabel
+                width: Style.space(95)
+                elide: Text.ElideRight
                 textFormat: Text.PlainText
                 color: root.muted
                 font.pixelSize: Style.font.caption

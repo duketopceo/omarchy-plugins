@@ -11,10 +11,10 @@ ExecStopPost=/usr/lib/omarchy-fan/omarchy-fan-daemon handback
 Restart=on-failure
 RestartSec=5
 # /run/omarchy-fan: status.json for the panel plus the unclean-exit marker.
-# Kept across automatic restarts so a crash is seen by the next start.
+# Preserve recovery state across stops, including suspend, until reboot.
 RuntimeDirectory=omarchy-fan
 RuntimeDirectoryMode=0755
-RuntimeDirectoryPreserve=restart
+RuntimeDirectoryPreserve=yes
 
 [Install]
 WantedBy=multi-user.target
