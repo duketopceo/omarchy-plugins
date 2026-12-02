@@ -374,13 +374,24 @@ def activate(hot_id: str, *, paste: bool) -> int:
         )
     if paste:
         time.sleep(0.08)
-        subprocess.run(
+        # Wayland cannot synthesize the paste key from a client; fall back to
+        # Omarchy's universal paste chord, which Hyprland turns into Ctrl+V
+        # (Ctrl+Shift+V in terminals).
+        proc = subprocess.run(
             [COPYQ, "paste"],
             check=False,
             capture_output=True,
             timeout=3,
             env=ENV,
         )
+        if proc.returncode != 0:
+            subprocess.run(
+                ["hyprctl", "dispatch", "o.universal_paste"],
+                check=False,
+                capture_output=True,
+                timeout=3,
+                env=ENV,
+            )
     return 0
 
 

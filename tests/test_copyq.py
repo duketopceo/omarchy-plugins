@@ -265,7 +265,12 @@ def _write_fake_copyq(tmp_path: Path, body: str) -> Path:
 def test_activate_paste(tmp_path: Path) -> None:
     log = tmp_path / "log.txt"
     fake = _write_fake_copyq(tmp_path, f'echo "$@" >> "{log}"\n')
-    env = {**os.environ, "COPYQ_BIN": str(fake)}
+    fake_hypr = _write_fake_copyq(tmp_path, f'echo "$@" >> "{log}"\n')
+    env = {
+        **os.environ,
+        "COPYQ_BIN": str(fake),
+        "HYPRCTL_BIN": str(fake_hypr),
+    }
     proc = subprocess.run(
         [str(ACTIVATE_HELPER), "--index", "1", "--tab", "&clipboard"],
         check=False,
@@ -274,10 +279,45 @@ def test_activate_paste(tmp_path: Path) -> None:
         text=True,
     )
     assert proc.returncode == 0
+    # copyq paste exits 0 here, so no fallback chord is sent.
     assert log.read_text().splitlines() == [
         "tab &clipboard select 1",
         "paste",
     ]
+
+
+def test_activate_paste_falls_back_to_universal_chord(tmp_path: Path) -> None:
+    log = tmp_path / "log.txt"
+    # Real Wayland behaviour: select works, paste exits 4 (no key synthesis).
+    fake = _write_fake_copyq(
+        tmp_path,
+        f'echo "copyq:$@" >> "{log}"\n'
+        'if [[ "$1" == "paste" ]]; then exit 4; fi\n',
+    )
+    fake_hypr_path = tmp_path / "fake-hyprctl"
+    fake_hypr_path.write_text(f'#!/bin/bash\necho "hypr:$@" >> "{log}"\n')
+    fake_hypr_path.chmod(fake_hypr_path.stat().st_mode | stat.S_IEXEC)
+    env = {
+        **os.environ,
+        "COPYQ_BIN": str(fake),
+        "HYPRCTL_BIN": str(fake_hypr_path),
+    }
+    proc = subprocess.run(
+        [str(ACTIVATE_HELPER), "--index", "1"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    lines = log.read_text().splitlines()
+    assert lines == [
+        "copyq:select 1",
+        "copyq:paste",
+        "hypr:dispatch o.universal_paste",
+    ]
+    # The fallback must never type the clip; wtype would submit it line by line.
+    assert not any("wtype" in line for line in lines)
 
 
 def test_activate_copy_only(tmp_path: Path) -> None:
