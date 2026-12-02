@@ -48,6 +48,9 @@ next publish.** Make the change in the umbrella, then
 - Clipboard tab is `&clipboard`; pins live in the configured tab (default `Pins`).
 - Row delete is always explicit (`Ctrl+Del` / `Shift+Backspace`) — typing can never delete.
 - Activate/remove/pin carry `--fp` fingerprints so clipboard churn cannot retarget an act.
+- Paste never types the clip. `copyq paste` cannot synthesize a chord on Wayland, so the
+  fallback is `hyprctl dispatch o.universal_paste` (Ctrl+V, Ctrl+Shift+V in terminals).
+  `wtype` turns every `\n` into Return and submits multi-line clips line by line.
 
 ## Agent Instructions
 
