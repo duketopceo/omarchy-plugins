@@ -95,7 +95,78 @@ def test_dell_failure_hands_back_manual_fans(tmp_path, monkeypatch):
 
 def test_auto_curve_balances_noise_and_hot_temperature():
     daemon = load()
-    assert daemon.curve_pwm(60, daemon.AUTO_CURVE) == 145
-    assert daemon.curve_pwm(80, daemon.AUTO_CURVE) == 230
+    assert daemon.curve_pwm(60, daemon.AUTO_CURVE) == 89
+    assert daemon.curve_pwm(80, daemon.AUTO_CURVE) == 204
     assert daemon.curve_pwm(88, daemon.AUTO_CURVE) == 255
     assert daemon.curve_pwm(95, daemon.AUTO_CURVE) == 255
+
+
+def test_temperature_loss_uses_full_speed_even_with_low_preset(tmp_path, monkeypatch):
+    daemon = load()
+    helper = daemon.FanHelper(root=tmp_path)
+    applied = []
+    monkeypatch.setattr(daemon, 'get_hwmon', lambda root: ('macsmc', fan_tree(tmp_path)))
+    monkeypatch.setattr(daemon, 'target_uid', lambda *args: -1)
+    monkeypatch.setattr(daemon, 'get_requested_mode', lambda *args, **kwargs: 'low')
+    monkeypatch.setattr(daemon, 'effective_mode', lambda *args: 'low')
+    monkeypatch.setattr(daemon, 'get_max_temp', lambda root: None)
+    monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(helper, 'write_status', lambda *args: None)
+    helper.tick()
+    assert applied == [255]
+
+
+def test_critical_temperature_bypasses_smoothing(tmp_path, monkeypatch):
+    daemon = load()
+    helper = daemon.FanHelper(root=tmp_path)
+    applied = []
+    monkeypatch.setattr(daemon, 'get_hwmon', lambda root: ('macsmc', fan_tree(tmp_path)))
+    monkeypatch.setattr(daemon, 'target_uid', lambda *args: -1)
+    monkeypatch.setattr(daemon, 'get_max_temp', lambda root: 92)
+    monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(helper, 'write_status', lambda *args: None)
+    helper.tick()
+    assert applied == [255]
+
+
+def test_missing_temperature_is_not_fabricated(tmp_path):
+    assert load().get_max_temp(tmp_path) is None
+
+
+def test_missing_chip_sensor_not_masked_by_battery(tmp_path):
+    daemon = load()
+    hw = fan_tree(tmp_path)
+    (hw / 'name').write_text('macsmc_hwmon')
+    (hw / 'temp1_label').write_text('Battery Hotspot')
+    (hw / 'temp1_input').write_text('35000')
+    assert daemon.get_max_temp(tmp_path) is None
+
+
+def test_emergency_stays_active_until_temperature_recovers(tmp_path, monkeypatch):
+    daemon = load()
+    helper = daemon.FanHelper(root=tmp_path)
+    hw = fan_tree(tmp_path)
+    temperatures = iter([90, 89, 84])
+    applied = []
+    monkeypatch.setattr(daemon, 'get_hwmon', lambda root: ('macsmc', hw))
+    monkeypatch.setattr(daemon, 'target_uid', lambda *args: -1)
+    monkeypatch.setattr(daemon, 'effective_mode', lambda *args: 'low')
+    monkeypatch.setattr(daemon, 'get_max_temp', lambda root: next(temperatures))
+    monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(helper, 'write_status', lambda *args: None)
+    helper.tick()
+    helper.tick()
+    helper.tick()
+    assert applied == [255, 255, 128]
+
+
+def test_readable_soc_temperature_enables_monitoring(tmp_path):
+    daemon = load()
+    hw = fan_tree(tmp_path)
+    (hw / 'name').write_text('macsmc_hwmon')
+    (hw / 'temp9_label').write_text('SoC Die Temperature')
+    (hw / 'temp9_input').write_text('61000')
+    assert daemon.get_max_temp(tmp_path) == 61

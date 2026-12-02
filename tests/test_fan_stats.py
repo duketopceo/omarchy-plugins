@@ -282,8 +282,8 @@ def test_char_auto_curve_points() -> None:
     daemon = load_daemon()
     assert daemon.curve_pwm(35, daemon.AUTO_CURVE) == 0
     assert daemon.curve_pwm(40, daemon.AUTO_CURVE) == 0
-    assert daemon.curve_pwm(44, daemon.AUTO_CURVE) == 24
-    assert daemon.curve_pwm(50, daemon.AUTO_CURVE) == 60
+    assert daemon.curve_pwm(44, daemon.AUTO_CURVE) == 0
+    assert daemon.curve_pwm(50, daemon.AUTO_CURVE) == 51
     assert daemon.curve_pwm(88, daemon.AUTO_CURVE) == 255
     assert daemon.curve_pwm(50, [[60, 200], [40, 100]]) == 150  # unsorted input
 

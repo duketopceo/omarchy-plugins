@@ -58,7 +58,10 @@ How it behaves:
   `bin/omarchy-fan-set`) every 2 s and applies the auto curve, a fixed
   preset, or the custom curve. It only reads from the user runtime directory.
   Auto ramps gradually, reaches full speed at 88°C, and does not guarantee a
-  specific temperature under sustained load.
+  specific temperature under sustained load. At 90°C or if all temperature
+  readings are lost, the helper requests maximum speed immediately. On modern
+  macsmc kernels it also requires a readable chip sensor, and keeps the
+  override active until temperatures recover to 85°C.
 - Fixed presets (low/med/high) need a live shell: the panel writes
   `$XDG_RUNTIME_DIR/omarchy-fan/heartbeat` every 30 s (no process spawn), and a
   preset older than 120 s without a heartbeat falls back to the auto curve.
