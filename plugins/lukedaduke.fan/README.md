@@ -55,8 +55,10 @@ user-owned plugin folder, and starts the packaged unit in its place.
 How it behaves:
 
 - The helper polls `$XDG_RUNTIME_DIR/omarchy-fan/current_fan_mode` (written by
-  `bin/omarchy-fan-set`) every 2 s and applies the silent auto curve, a fixed
+  `bin/omarchy-fan-set`) every 2 s and applies the auto curve, a fixed
   preset, or the custom curve. It only reads from the user runtime directory.
+  Auto ramps gradually, reaches full speed at 88°C, and does not guarantee a
+  specific temperature under sustained load.
 - Fixed presets (low/med/high) need a live shell: the panel writes
   `$XDG_RUNTIME_DIR/omarchy-fan/heartbeat` every 30 s (no process spawn), and a
   preset older than 120 s without a heartbeat falls back to the auto curve.

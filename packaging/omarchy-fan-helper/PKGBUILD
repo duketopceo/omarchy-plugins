@@ -4,7 +4,7 @@
 # plugins/lukedaduke.fan/Panel.qml (tests/test_fan_helper_package.py checks).
 pkgname=omarchy-fan-helper
 pkgver=1.0.2
-pkgrel=1
+pkgrel=2
 pkgdesc="Root fan-curve helper for the lukedaduke.fan Omarchy plugin (macsmc_hwmon, dell_smm)"
 arch=('any')
 url="https://github.com/duketopceo/omarchy-plugins"

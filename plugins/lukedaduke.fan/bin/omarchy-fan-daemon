@@ -50,13 +50,12 @@ DEFAULT_CURVE = [
 # the fans bounce.
 AUTO_CURVE = [
     [0, 0],
-    [40, 0],     # silent: fans off in the normal idle band
-    [44, 35],    # ~1600-1900 RPM, barely audible
-    [48, 70],    # ~2200-2500 RPM gentle cooling
-    [52, 115],   # ~2800-3100 RPM
-    [57, 165],   # ~3400-3600 RPM
-    [62, 215],   # ~3900-4300 RPM
-    [68, 255],   # 100% full blast
+    [40, 0],
+    [50, 60],
+    [60, 145],
+    [70, 190],
+    [80, 230],
+    [88, 255],
 ]
 
 PRESET_PWM = {"low": 128, "med": 204, "high": 255}

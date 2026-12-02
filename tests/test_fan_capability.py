@@ -91,3 +91,11 @@ def test_dell_failure_hands_back_manual_fans(tmp_path, monkeypatch):
     assert not daemon.set_fan_speed("dell", hw, 200, tmp_path)
     assert ("pwm1_enable", "2") in writes
     assert ("pwm2_enable", "2") in writes
+
+
+def test_auto_curve_balances_noise_and_hot_temperature():
+    daemon = load()
+    assert daemon.curve_pwm(60, daemon.AUTO_CURVE) == 145
+    assert daemon.curve_pwm(80, daemon.AUTO_CURVE) == 230
+    assert daemon.curve_pwm(88, daemon.AUTO_CURVE) == 255
+    assert daemon.curve_pwm(95, daemon.AUTO_CURVE) == 255
