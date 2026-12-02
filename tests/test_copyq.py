@@ -6,6 +6,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -993,7 +994,7 @@ def test_no_helper_types_clipboard_content() -> None:
             stripped = line.strip()
             if stripped.startswith("#"):
                 continue
-            if any(f"/usr/bin/{tool}" in line or f'"{tool}"' in line for tool in _GRAPHICAL_TYPE_HELPERS):
+            if any(re.search(rf"\b{re.escape(tool)}\b", stripped) for tool in _GRAPHICAL_TYPE_HELPERS):
                 offenders.append(f"{path.name}:{lineno}: {stripped}")
     assert offenders == []
 
@@ -1059,3 +1060,39 @@ def test_provider_registry_merges_a_stub() -> None:
         assert meta["stubCount"] == 1
     finally:
         module.PROVIDERS = original
+
+
+def test_paste_single_dispatch_pairs_release(paste_mod, monkeypatch) -> None:
+    """The chord releases on a compositor timer inside one dispatch.
+
+    Two dispatches leave a synthetic modifier held when the second fails, and
+    the callers swallow a non-zero exit, so the stuck key stays invisible.
+    """
+    seen: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    assert paste_mod.send_chord("CTRL SHIFT V") is True
+    assert len(seen) == 1
+    expr = seen[0]
+    assert 'state = "down"' in expr
+    assert 'state = "up"' in expr
+    assert "hl.timer" in expr
+
+
+def test_paste_rejects_a_chord_it_cannot_embed(paste_mod, monkeypatch) -> None:
+    """A chord reaching a Lua literal must fail closed, not emit broken Lua."""
+    seen: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    assert paste_mod.send_chord('CTRL V"}) os.exit() --') is False
+    assert seen == []
+
+
+def test_paste_skips_window_lookup_without_overrides(paste_mod, monkeypatch) -> None:
+    """The default paste must not pay for a window lookup it cannot use."""
+    calls: list[str] = []
+    monkeypatch.setattr(paste_mod, "load_paste_apps", lambda: {})
+    monkeypatch.setattr(paste_mod, "active_window", lambda: calls.append("win") or {})
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    seen: list[str] = []
+    assert paste_mod.paste() == 0
+    assert calls == []
+    assert seen == ["o.universal_paste"]

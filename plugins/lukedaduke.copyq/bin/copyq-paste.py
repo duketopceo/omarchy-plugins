@@ -23,21 +23,18 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import sys
-import time
 from pathlib import Path
+
+from copyq_config import config_path
 
 HYPRCTL = os.environ.get("HYPRCTL_BIN", "/usr/bin/hyprctl")
 UNIVERSAL = "universal"
 NONE = "none"
-KEY_GAP_SECS = 0.05
-
-
-def config_path() -> Path:
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    base = Path(xdg) if xdg else Path(os.environ.get("HOME", "/tmp")) / ".config"
-    return base / "lukedaduke.copyq" / "config.json"
+# A chord reaches a Lua string literal, so keep it to keys and modifiers.
+_SAFE_CHORD = re.compile(r"[A-Za-z0-9 +_\-]+")
 
 
 def load_paste_apps() -> dict[str, str]:
@@ -67,7 +64,7 @@ def active_window() -> dict:
             timeout=3,
         )
         data = json.loads(proc.stdout or b"{}")
-    except (OSError, subprocess.SubprocessError, json.JSONDecodeError, ValueError):
+    except (OSError, subprocess.SubprocessError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -98,25 +95,32 @@ def dispatch(expression: str) -> bool:
 
 
 def send_chord(chord: str) -> bool:
-    """Split "CTRL SHIFT V" into a mods string and key; send down then up."""
+    """Send one chord as down, a 50ms hold, then up.
+
+    Both states go out in a single dispatch with the release on a compositor
+    timer. Two separate dispatches leave a synthetic modifier held if the
+    second one fails, and the callers swallow a non-zero exit.
+    """
     parts = chord.split()
     if not parts:
         return False
     key = parts[-1]
     mods = " ".join(parts[:-1])
-    down = dispatch(
-        f'hl.dsp.send_key_state({{ mods = "{mods}", key = "{key}", state = "down" }})'
-    )
-    if not down:
+    if not _SAFE_CHORD.fullmatch(chord):
         return False
-    time.sleep(KEY_GAP_SECS)
+    down = f'hl.dsp.send_key_state({{ mods = "{mods}", key = "{key}", state = "down" }})'
+    up = f'hl.dsp.send_key_state({{ mods = "{mods}", key = "{key}", state = "up" }})'
     return dispatch(
-        f'hl.dsp.send_key_state({{ mods = "{mods}", key = "{key}", state = "up" }})'
+        f"function() hl.dispatch({down}) "
+        f'hl.timer(function() hl.dispatch({up}) end, {{ timeout = 50, type = "oneshot" }}) end'
     )
 
 
 def paste() -> int:
-    chord = resolve_chord(active_window(), load_paste_apps())
+    # The default has no overrides, so the window lookup would only confirm
+    # "universal" — skip the subprocess when there is nothing to match against.
+    overrides = load_paste_apps()
+    chord = resolve_chord(active_window() if overrides else {}, overrides)
     if chord.lower() == NONE:
         return 0
     if chord.lower() == UNIVERSAL:
