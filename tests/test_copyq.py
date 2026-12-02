@@ -972,3 +972,27 @@ def test_paste_malformed_config_uses_defaults(paste_mod, tmp_path: Path) -> None
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "config.json").write_text("{not json")
     assert paste_mod.load_paste_apps() == {}
+
+
+# The paste path types nothing: a multi-line clip typed through wtype becomes one
+# Return per newline and submits line by line. Guard the invariant at the source
+# level so a future edit cannot reintroduce it, independent of the runtime chords.
+_GRAPHICAL_TYPE_HELPERS = ("wtype", "ydotool", "xdotool")
+
+
+def test_no_helper_types_clipboard_content() -> None:
+    offenders: list[str] = []
+    for path in sorted(BIN.iterdir()):
+        if not path.is_file() or path.name.endswith(".pyc"):
+            continue
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            if any(f"/usr/bin/{tool}" in line or f'"{tool}"' in line for tool in _GRAPHICAL_TYPE_HELPERS):
+                offenders.append(f"{path.name}:{lineno}: {stripped}")
+    assert offenders == []
