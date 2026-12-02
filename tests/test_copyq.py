@@ -1052,12 +1052,15 @@ def test_provider_registry_merges_a_stub() -> None:
         cfg = dict(_cc.DEFAULTS)
         cfg["hotVault"] = False
         rows, meta = [], {}
-        for provider in module.PROVIDERS:
+        # Only the stub provider runs: the real ones shell out to CopyQ, which
+        # CI does not have.
+        for provider in (_stub_provider,):
             got, pmeta = provider(cfg, 5)
             rows.extend(got)
             meta.update(pmeta)
-        assert any(r["tab"] == "stub" for r in rows)
+        assert [r["tab"] for r in rows] == ["stub"]
         assert meta["stubCount"] == 1
+        assert _stub_provider in module.PROVIDERS
     finally:
         module.PROVIDERS = original
 
