@@ -6,6 +6,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -265,7 +266,12 @@ def _write_fake_copyq(tmp_path: Path, body: str) -> Path:
 def test_activate_paste(tmp_path: Path) -> None:
     log = tmp_path / "log.txt"
     fake = _write_fake_copyq(tmp_path, f'echo "$@" >> "{log}"\n')
-    env = {**os.environ, "COPYQ_BIN": str(fake)}
+    fake_hypr = _write_fake_copyq(tmp_path, f'echo "$@" >> "{log}"\n')
+    env = {
+        **os.environ,
+        "COPYQ_BIN": str(fake),
+        "HYPRCTL_BIN": str(fake_hypr),
+    }
     proc = subprocess.run(
         [str(ACTIVATE_HELPER), "--index", "1", "--tab", "&clipboard"],
         check=False,
@@ -274,10 +280,59 @@ def test_activate_paste(tmp_path: Path) -> None:
         text=True,
     )
     assert proc.returncode == 0
+    # copyq paste exits 0 here, so no fallback chord is sent.
     assert log.read_text().splitlines() == [
         "tab &clipboard select 1",
         "paste",
     ]
+
+
+def test_activate_paste_falls_back_to_per_app_chord(tmp_path: Path) -> None:
+    log = tmp_path / "log.txt"
+    # Real Wayland behaviour: select works, paste exits 4 (no key synthesis).
+    fake = _write_fake_copyq(
+        tmp_path,
+        f'echo "copyq:$@" >> "{log}"\n'
+        'if [[ "$1" == "paste" ]]; then exit 4; fi\n',
+    )
+    fake_hypr_path = tmp_path / "fake-hyprctl"
+    fake_hypr_path.write_text(f'#!/bin/bash\necho "hypr:$@" >> "{log}"\n')
+    fake_hypr_path.chmod(fake_hypr_path.stat().st_mode | stat.S_IEXEC)
+    env = {
+        **os.environ,
+        "COPYQ_BIN": str(fake),
+        "HYPRCTL_BIN": str(fake_hypr_path),
+    }
+    proc = subprocess.run(
+        [str(ACTIVATE_HELPER), "--index", "1"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    lines = log.read_text().splitlines()
+    # The fallback never types the clip; wtype would submit it line by line.
+    assert not any("wtype" in line for line in lines)
+    assert lines[:2] == ["copyq:select 1", "copyq:paste"]
+    # No override for this app, and the fake reports no active window, so the
+    # helper defers to Omarchy's universal paste.
+    assert lines[-1] == "hypr:dispatch o.universal_paste"
+
+
+def test_copy_only_sends_no_chord(tmp_path: Path) -> None:
+    log = tmp_path / "log.txt"
+    fake = _write_fake_copyq(tmp_path, f'echo "copyq:$@" >> "{log}"\n')
+    env = {**os.environ, "COPYQ_BIN": str(fake)}
+    proc = subprocess.run(
+        [str(ACTIVATE_HELPER), "--index", "1", "--copy-only"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    assert log.read_text().splitlines() == ["copyq:select 1"]
 
 
 def test_activate_copy_only(tmp_path: Path) -> None:
@@ -850,3 +905,220 @@ def test_config_defaults_and_override(monkeypatch, tmp_path) -> None:
     # Bad JSON must not break the helper.
     (cfg_dir / "config.json").write_text("{not json")
     assert cfg.load()["rowLimit"] == 80
+
+
+PASTE_HELPER = BIN / "copyq-paste.py"
+
+
+@pytest.fixture()
+def paste_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.syspath_prepend(str(BIN))
+    loader = importlib.machinery.SourceFileLoader("copyq_paste", str(PASTE_HELPER))
+    spec = importlib.util.spec_from_loader("copyq_paste", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def _write_cfg(tmp_path: Path, paste_apps: dict) -> None:
+    cfg_dir = tmp_path / "cfg" / "lukedaduke.copyq"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text(json.dumps({"pasteApps": paste_apps}))
+
+
+def test_paste_defaults_to_universal(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {})
+    window = {"class": "firefox", "tags": []}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "universal"
+
+
+def test_paste_terminal_defers_to_omarchy(paste_mod, tmp_path: Path) -> None:
+    # Omarchy's universal_paste already switches to CTRL SHIFT V on the
+    # terminal tag, so an untagged override list must not second-guess it.
+    _write_cfg(tmp_path, {})
+    window = {"class": "foot", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "universal"
+
+
+def test_paste_class_override_wins(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {"foot": "CTRL SHIFT V"})
+    window = {"class": "foot", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "CTRL SHIFT V"
+
+
+def test_paste_tag_override_is_lowercased(paste_mod, tmp_path: Path) -> None:
+    _cfg = {"tag:terminal": "CTRL SHIFT V"}
+    window = {"class": "kitty", "tags": ["Terminal*"]}
+    assert paste_mod.resolve_chord(window, _cfg) == "CTRL SHIFT V"
+
+
+def test_paste_class_beats_tag(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {"tag:terminal": "CTRL SHIFT V", "kitty": "CTRL SHIFT INSERT"})
+    window = {"class": "kitty", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "CTRL SHIFT INSERT"
+
+
+def test_paste_none_is_copy_only(paste_mod, tmp_path: Path, monkeypatch) -> None:
+    _write_cfg(tmp_path, {"slack": "none"})
+    monkeypatch.setattr(paste_mod, "active_window", lambda: {"class": "slack", "tags": []})
+    calls: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: calls.append(expr) or True)
+    assert paste_mod.paste() == 0
+    assert calls == []
+
+
+def test_paste_malformed_config_uses_defaults(paste_mod, tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "cfg" / "lukedaduke.copyq"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text("{not json")
+    assert paste_mod.load_paste_apps() == {}
+
+
+# The paste path types nothing: a multi-line clip typed through wtype becomes one
+# Return per newline and submits line by line. Guard the invariant at the source
+# level so a future edit cannot reintroduce it, independent of the runtime chords.
+_GRAPHICAL_TYPE_HELPERS = ("wtype", "ydotool", "xdotool")
+
+
+def test_no_helper_types_clipboard_content() -> None:
+    offenders: list[str] = []
+    for path in sorted(BIN.iterdir()):
+        if not path.is_file() or path.name.endswith(".pyc"):
+            continue
+        try:
+            text = path.read_text()
+        except (UnicodeDecodeError, OSError):
+            continue
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            if any(re.search(rf"\b{re.escape(tool)}\b", stripped) for tool in _GRAPHICAL_TYPE_HELPERS):
+                offenders.append(f"{path.name}:{lineno}: {stripped}")
+    assert offenders == []
+
+
+def test_bench_reads_its_row_count() -> None:
+    """`--bench 200` must load 200 rows; it used to swallow the count."""
+    src = (BIN / "copyq-list.py").read_text()
+    loader = importlib.machinery.SourceFileLoader("copyq_bench", str(BIN / "copyq-list.py"))
+    spec = importlib.util.spec_from_loader("copyq_bench", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    original = sys.argv
+    try:
+        for argv, expected in (
+            (["copyq-list.py", "--bench", "200"], 200),
+            (["copyq-list.py", "--bench", "80"], 80),
+            (["copyq-list.py", "200"], 200),
+            (["copyq-list.py"], 80),
+            (["copyq-list.py", "--bench"], 80),
+        ):
+            sys.argv = argv
+            assert module._limit_from_argv(80) == expected, argv
+    finally:
+        sys.argv = original
+
+
+def test_provider_registry_merges_a_stub() -> None:
+    """A new provider joins the payload without touching main()."""
+    loader = importlib.machinery.SourceFileLoader("copyq_prov", str(BIN / "copyq-list.py"))
+    spec = importlib.util.spec_from_loader("copyq_prov", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    stub_row = {
+        "index": -1,
+        "tab": "stub",
+        "pinned": False,
+        "type": "text",
+        "preview": "stub row",
+        "text": "stub row",
+        "fp": "tstub:1",
+        "previewPath": "",
+        "mime": "text/plain",
+    }
+
+    def _stub_provider(_cfg, _limit):
+        return [dict(stub_row)], {"stubCount": 1}
+
+    original = module.PROVIDERS
+    try:
+        module.PROVIDERS = (*original, _stub_provider)
+        import copyq_config as _cc
+
+        cfg = dict(_cc.DEFAULTS)
+        cfg["hotVault"] = False
+        rows, meta = [], {}
+        # Only the stub provider runs: the real ones shell out to CopyQ, which
+        # CI does not have.
+        for provider in (_stub_provider,):
+            got, pmeta = provider(cfg, 5)
+            rows.extend(got)
+            meta.update(pmeta)
+        assert [r["tab"] for r in rows] == ["stub"]
+        assert meta["stubCount"] == 1
+        assert _stub_provider in module.PROVIDERS
+    finally:
+        module.PROVIDERS = original
+
+
+def test_paste_single_dispatch_pairs_release(paste_mod, monkeypatch) -> None:
+    """The chord releases on a compositor timer inside one dispatch.
+
+    Two dispatches leave a synthetic modifier held when the second fails, and
+    the callers swallow a non-zero exit, so the stuck key stays invisible.
+    """
+    seen: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    assert paste_mod.send_chord("CTRL SHIFT V") is True
+    assert len(seen) == 1
+    expr = seen[0]
+    assert 'state = "down"' in expr
+    assert 'state = "up"' in expr
+    assert "hl.timer" in expr
+
+
+def test_paste_rejects_a_chord_it_cannot_embed(paste_mod, monkeypatch) -> None:
+    """A chord reaching a Lua literal must fail closed, not emit broken Lua."""
+    seen: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    assert paste_mod.send_chord('CTRL V"}) os.exit() --') is False
+    assert seen == []
+
+
+def test_paste_skips_window_lookup_without_overrides(paste_mod, monkeypatch) -> None:
+    """The default paste must not pay for a window lookup it cannot use."""
+    calls: list[str] = []
+    monkeypatch.setattr(paste_mod, "load_paste_apps", lambda: {})
+    monkeypatch.setattr(paste_mod, "active_window", lambda: calls.append("win") or {})
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: seen.append(expr) or True)
+    seen: list[str] = []
+    assert paste_mod.paste() == 0
+    assert calls == []
+    assert seen == ["o.universal_paste"]
+
+
+def test_paste_normalizes_config_chord_wording(paste_mod, tmp_path: Path) -> None:
+    """Stray whitespace or casing must not turn a keyword into a literal key."""
+    _write_cfg(tmp_path, {"a": " none ", "b": "Universal", "c": "ctrl shift v"})
+    apps = paste_mod.load_paste_apps()
+    assert apps["a"] == "none"
+    assert apps["b"] == "universal"
+    assert apps["c"] == "CTRL SHIFT V"
+
+
+def test_hot_vault_paste_keeps_compositor_env() -> None:
+    """The vault's paste spawn must inherit HYPRLAND_INSTANCE_SIGNATURE.
+
+    Passing a stripped env makes hyprctl exit 1, so the secret reached the
+    clipboard but the paste silently never happened.
+    """
+    src = (BIN / "copyq_hotkeys.py").read_text()
+    # The chord spawn is the call whose argv names the helper.
+    idx = src.index('str(Path(__file__).with_name("copyq-paste.py"))')
+    head = src.rindex("subprocess.run", 0, idx)
+    spawn = src[head: src.index(")", src.index("timeout=5", idx))]
+    assert "env=ENV" not in spawn, spawn
