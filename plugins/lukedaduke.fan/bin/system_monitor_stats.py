@@ -909,6 +909,8 @@ def _drm_engine_cycles() -> dict[str, int]:
 def _asahi_gpu_load(sample_seconds: float = SAMPLE_SECONDS) -> int | None:
     """GPU busy% from DRM fdinfo deltas; None when the kernel exposes no
     fdinfo counters (asahi driver on current kernels)."""
+    if sample_seconds <= 0:
+        return None
     s1 = _drm_engine_cycles()
     if not s1:
         return None
