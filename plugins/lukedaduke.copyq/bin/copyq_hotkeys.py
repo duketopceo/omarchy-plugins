@@ -384,13 +384,22 @@ def activate(hot_id: str, *, paste: bool) -> int:
             env=ENV,
         )
         if proc.returncode != 0:
-            subprocess.run(
+            # hyprctl needs HYPRLAND_INSTANCE_SIGNATURE and the runtime dir, so
+            # this spawn inherits the caller's environment rather than ENV.
+            chord = subprocess.run(
                 [sys.executable, str(Path(__file__).with_name("copyq-paste.py"))],
                 check=False,
                 capture_output=True,
                 timeout=5,
-                env=ENV,
             )
+            if chord.returncode != 0:
+                # The secret is on the clipboard but the paste did not happen;
+                # report it rather than a success the user cannot see.
+                print(
+                    "copyq_hotkeys: copied to the clipboard, but could not send "
+                    "the paste chord; press the app's paste key",
+                    file=sys.stderr,
+                )
     return 0
 
 

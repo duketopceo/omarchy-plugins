@@ -1096,3 +1096,26 @@ def test_paste_skips_window_lookup_without_overrides(paste_mod, monkeypatch) -> 
     assert paste_mod.paste() == 0
     assert calls == []
     assert seen == ["o.universal_paste"]
+
+
+def test_paste_normalizes_config_chord_wording(paste_mod, tmp_path: Path) -> None:
+    """Stray whitespace or casing must not turn a keyword into a literal key."""
+    _write_cfg(tmp_path, {"a": " none ", "b": "Universal", "c": "ctrl shift v"})
+    apps = paste_mod.load_paste_apps()
+    assert apps["a"] == "none"
+    assert apps["b"] == "universal"
+    assert apps["c"] == "CTRL SHIFT V"
+
+
+def test_hot_vault_paste_keeps_compositor_env() -> None:
+    """The vault's paste spawn must inherit HYPRLAND_INSTANCE_SIGNATURE.
+
+    Passing a stripped env makes hyprctl exit 1, so the secret reached the
+    clipboard but the paste silently never happened.
+    """
+    src = (BIN / "copyq_hotkeys.py").read_text()
+    # The chord spawn is the call whose argv names the helper.
+    idx = src.index('str(Path(__file__).with_name("copyq-paste.py"))')
+    head = src.rindex("subprocess.run", 0, idx)
+    spawn = src[head: src.index(")", src.index("timeout=5", idx))]
+    assert "env=ENV" not in spawn, spawn

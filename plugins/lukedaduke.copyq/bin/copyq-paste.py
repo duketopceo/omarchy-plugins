@@ -49,10 +49,25 @@ def load_paste_apps() -> dict[str, str]:
     if not isinstance(raw, dict):
         return {}
     return {
-        str(key).lower(): str(value)
+        str(key).lower(): normalize_chord(value)
         for key, value in raw.items()
         if isinstance(value, str) and value.strip()
     }
+
+
+def normalize_chord(value: str) -> str:
+    """Fold a config value to canonical form so wording cannot miss a keyword.
+
+    A value like " none " or "Universal" would otherwise become a literal chord
+    keyed on the word, dispatch nothing, and return non-zero with no signal.
+    """
+    words = value.split()
+    if not words:
+        return ""
+    joined = " ".join(words).lower()
+    if joined in {NONE, UNIVERSAL}:
+        return joined
+    return " ".join(words).upper()
 
 
 def active_window() -> dict:
