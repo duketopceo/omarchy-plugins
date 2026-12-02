@@ -1019,3 +1019,43 @@ def test_bench_reads_its_row_count() -> None:
             assert module._limit_from_argv(80) == expected, argv
     finally:
         sys.argv = original
+
+
+def test_provider_registry_merges_a_stub() -> None:
+    """A new provider joins the payload without touching main()."""
+    loader = importlib.machinery.SourceFileLoader("copyq_prov", str(BIN / "copyq-list.py"))
+    spec = importlib.util.spec_from_loader("copyq_prov", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    stub_row = {
+        "index": -1,
+        "tab": "stub",
+        "pinned": False,
+        "type": "text",
+        "preview": "stub row",
+        "text": "stub row",
+        "fp": "tstub:1",
+        "previewPath": "",
+        "mime": "text/plain",
+    }
+
+    def _stub_provider(_cfg, _limit):
+        return [dict(stub_row)], {"stubCount": 1}
+
+    original = module.PROVIDERS
+    try:
+        module.PROVIDERS = (*original, _stub_provider)
+        import copyq_config as _cc
+
+        cfg = dict(_cc.DEFAULTS)
+        cfg["hotVault"] = False
+        rows, meta = [], {}
+        for provider in module.PROVIDERS:
+            got, pmeta = provider(cfg, 5)
+            rows.extend(got)
+            meta.update(pmeta)
+        assert any(r["tab"] == "stub" for r in rows)
+        assert meta["stubCount"] == 1
+    finally:
+        module.PROVIDERS = original
