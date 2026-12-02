@@ -286,7 +286,7 @@ def test_activate_paste(tmp_path: Path) -> None:
     ]
 
 
-def test_activate_paste_falls_back_to_universal_chord(tmp_path: Path) -> None:
+def test_activate_paste_falls_back_to_per_app_chord(tmp_path: Path) -> None:
     log = tmp_path / "log.txt"
     # Real Wayland behaviour: select works, paste exits 4 (no key synthesis).
     fake = _write_fake_copyq(
@@ -311,13 +311,27 @@ def test_activate_paste_falls_back_to_universal_chord(tmp_path: Path) -> None:
     )
     assert proc.returncode == 0
     lines = log.read_text().splitlines()
-    assert lines == [
-        "copyq:select 1",
-        "copyq:paste",
-        "hypr:dispatch o.universal_paste",
-    ]
-    # The fallback must never type the clip; wtype would submit it line by line.
+    # The fallback never types the clip; wtype would submit it line by line.
     assert not any("wtype" in line for line in lines)
+    assert lines[:2] == ["copyq:select 1", "copyq:paste"]
+    # No override for this app, and the fake reports no active window, so the
+    # helper defers to Omarchy's universal paste.
+    assert lines[-1] == "hypr:dispatch o.universal_paste"
+
+
+def test_copy_only_sends_no_chord(tmp_path: Path) -> None:
+    log = tmp_path / "log.txt"
+    fake = _write_fake_copyq(tmp_path, f'echo "copyq:$@" >> "{log}"\n')
+    env = {**os.environ, "COPYQ_BIN": str(fake)}
+    proc = subprocess.run(
+        [str(ACTIVATE_HELPER), "--index", "1", "--copy-only"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0
+    assert log.read_text().splitlines() == ["copyq:select 1"]
 
 
 def test_activate_copy_only(tmp_path: Path) -> None:
@@ -890,3 +904,71 @@ def test_config_defaults_and_override(monkeypatch, tmp_path) -> None:
     # Bad JSON must not break the helper.
     (cfg_dir / "config.json").write_text("{not json")
     assert cfg.load()["rowLimit"] == 80
+
+
+PASTE_HELPER = BIN / "copyq-paste.py"
+
+
+@pytest.fixture()
+def paste_mod(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.syspath_prepend(str(BIN))
+    loader = importlib.machinery.SourceFileLoader("copyq_paste", str(PASTE_HELPER))
+    spec = importlib.util.spec_from_loader("copyq_paste", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def _write_cfg(tmp_path: Path, paste_apps: dict) -> None:
+    cfg_dir = tmp_path / "cfg" / "lukedaduke.copyq"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text(json.dumps({"pasteApps": paste_apps}))
+
+
+def test_paste_defaults_to_universal(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {})
+    window = {"class": "firefox", "tags": []}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "universal"
+
+
+def test_paste_terminal_defers_to_omarchy(paste_mod, tmp_path: Path) -> None:
+    # Omarchy's universal_paste already switches to CTRL SHIFT V on the
+    # terminal tag, so an untagged override list must not second-guess it.
+    _write_cfg(tmp_path, {})
+    window = {"class": "foot", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "universal"
+
+
+def test_paste_class_override_wins(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {"foot": "CTRL SHIFT V"})
+    window = {"class": "foot", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "CTRL SHIFT V"
+
+
+def test_paste_tag_override_is_lowercased(paste_mod, tmp_path: Path) -> None:
+    _cfg = {"tag:terminal": "CTRL SHIFT V"}
+    window = {"class": "kitty", "tags": ["Terminal*"]}
+    assert paste_mod.resolve_chord(window, _cfg) == "CTRL SHIFT V"
+
+
+def test_paste_class_beats_tag(paste_mod, tmp_path: Path) -> None:
+    _write_cfg(tmp_path, {"tag:terminal": "CTRL SHIFT V", "kitty": "CTRL SHIFT INSERT"})
+    window = {"class": "kitty", "tags": ["terminal*"]}
+    assert paste_mod.resolve_chord(window, paste_mod.load_paste_apps()) == "CTRL SHIFT INSERT"
+
+
+def test_paste_none_is_copy_only(paste_mod, tmp_path: Path, monkeypatch) -> None:
+    _write_cfg(tmp_path, {"slack": "none"})
+    monkeypatch.setattr(paste_mod, "active_window", lambda: {"class": "slack", "tags": []})
+    calls: list[str] = []
+    monkeypatch.setattr(paste_mod, "dispatch", lambda expr: calls.append(expr) or True)
+    assert paste_mod.paste() == 0
+    assert calls == []
+
+
+def test_paste_malformed_config_uses_defaults(paste_mod, tmp_path: Path) -> None:
+    cfg_dir = tmp_path / "cfg" / "lukedaduke.copyq"
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / "config.json").write_text("{not json")
+    assert paste_mod.load_paste_apps() == {}

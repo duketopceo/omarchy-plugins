@@ -6,7 +6,6 @@
 set -euo pipefail
 
 COPYQ="${COPYQ_BIN:-/usr/bin/copyq}"
-HYPRCTL="${HYPRCTL_BIN:-/usr/bin/hyprctl}"
 MODE=paste
 INDEX=""
 TAB=""
@@ -73,10 +72,11 @@ if [[ $MODE == paste ]]; then
   # Give the overlay a beat to dismiss so the previous window regains focus.
   sleep 0.08
   # Wayland cannot synthesize a paste key from a client, so `copyq paste`
-  # usually fails with exit 4. Send Omarchy's universal paste chord instead.
+  # usually fails with exit 4. copyq-paste.py then sends the right chord for
+  # the focused app: Omarchy's universal paste, or a per-app override.
   # NEVER fall back to `wtype` here: it turns every "\n" in a multi-line clip
   # into a Return keypress, which submits the clip line by line.
   if ! run_copyq paste 2>/dev/null; then
-    "$HYPRCTL" dispatch 'o.universal_paste' >/dev/null 2>&1 || true
+    /usr/bin/python3 "$SCRIPT_DIR/copyq-paste.py" >/dev/null 2>&1 || true
   fi
 fi
