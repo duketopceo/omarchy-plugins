@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Callable
 
 # Must equal the PKGBUILD pkgver and Panel.qml expectedHelperVersion.
-HELPER_VERSION = "1.0.1"
+HELPER_VERSION = "1.0.2"
 
 DEFAULT_CURVE = [
     [0, 0],
@@ -210,12 +210,21 @@ def is_controllable(hw_type: str, hwmon: Path | None, root: Path = Path("/")) ->
         return False
     if hw_type == "macsmc":
         param = _under(root, MACSMC_PARAM)
-        if param.exists() and not _can_write(param):
-            return False
+        if param.exists():
+            if not _can_write(param):
+                return False
+        else:
+            # New Aurora kernels require an explicit device-tree opt-in for
+            # each fan. Opening a chmodded sysfs node does not prove writes work.
+            nodes = sorted((hwmon / "device/of_node").glob("fan-*"))
+            if len(nodes) != len(targets) or not all(
+                (node / "apple,fan-manual-control").exists() for node in nodes
+            ):
+                return False
     return True
 
 
-def _macsmc_release(hwmon: Path | None, root: Path) -> None:
+def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     """Put the SMC fans back in automatic mode (best effort).
 
     macsmc-hwmon rejects fanN_target writes with -EOPNOTSUPP once fan_control
@@ -223,6 +232,8 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> None:
     SMC fan mode back to automatic. So: enable control, zero every target, then
     drop control.
     """
+    targets = fan_targets("macsmc", hwmon)
+    results = []
     param = _under(root, MACSMC_PARAM)
     if param.is_file():
         try:
@@ -230,11 +241,12 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> None:
         except OSError:
             current = ""
         if current != "Y":
-            _write_attr(param, "Y")
-    for target in fan_targets("macsmc", hwmon):
-        _write_attr(target, "0")
+            results.append(_write_attr(param, "Y"))
+    for target in targets:
+        results.append(_write_attr(target, "0"))
     if param.is_file():
-        _write_attr(param, "N")
+        results.append(_write_attr(param, "N"))
+    return bool(targets) and all(results)
 
 
 def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
@@ -266,9 +278,9 @@ def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> None:
             _write_attr(enable, "2")
 
 
-def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/")) -> None:
+def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/")) -> bool:
     if not hwmon:
-        return
+        return False
 
     if hw_type == "macsmc":
         ctrl_param = _under(root, MACSMC_PARAM)
@@ -279,9 +291,7 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
 
         if pwm_val == 0:
             # Floor: firmware owns the fans. Already released when control is off.
-            if ctrl != "N":
-                _macsmc_release(hwmon, root)
-            return
+            return ctrl == "N" or _macsmc_release(hwmon, root)
 
         if ctrl is not None and ctrl != "Y":
             _write_attr(ctrl_param, "Y")
@@ -292,28 +302,38 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
             except (OSError, ValueError):
                 return default
 
-        f1_min, f1_max = _get_limit(hwmon / "fan1_min", 1499), _get_limit(hwmon / "fan1_max", 4296)
-        f2_min, f2_max = _get_limit(hwmon / "fan2_min", 1499), _get_limit(hwmon / "fan2_max", 4744)
-
         ratio = max(0.0, min(1.0, pwm_val / 255.0))
-        target1 = round(f1_min + (f1_max - f1_min) * ratio)
-        target2 = round(f2_min + (f2_max - f2_min) * ratio)
-
-        for name, value in (("fan1_target", target1), ("fan2_target", target2)):
+        targets = fan_targets("macsmc", hwmon)
+        results = []
+        for target in targets:
+            name = target.name.removesuffix("_target")
+            minimum = _get_limit(hwmon / f"{name}_min", 1499)
+            maximum = _get_limit(hwmon / f"{name}_max", 4296)
+            value = round(minimum + (maximum - minimum) * ratio)
             try:
-                os.chmod(hwmon / name, 0o644)
+                os.chmod(target, 0o644)
             except OSError:
                 pass
-            _write_attr(hwmon / name, str(value))
+            results.append(_write_attr(target, str(value)))
+        if not results or not all(results):
+            _macsmc_release(hwmon, root)
+            return False
+        return True
 
     elif hw_type == "dell":
+        results = []
         for pwm_name, enable_name in [("pwm1", "pwm1_enable"), ("pwm2", "pwm2_enable")]:
             en_path = hwmon / enable_name
             if en_path.is_file():
-                _write_attr(en_path, "1")
+                results.append(_write_attr(en_path, "1"))
             p_path = hwmon / pwm_name
             if p_path.is_file():
-                _write_attr(p_path, str(max(0, min(255, pwm_val))))
+                results.append(_write_attr(p_path, str(max(0, min(255, pwm_val)))))
+        if not results or not all(results):
+            hand_back(hw_type, hwmon, root)
+            return False
+        return True
+    return False
 
 
 def _open_owned_dir(path: Path, uid: int) -> int | None:
@@ -565,13 +585,13 @@ class FanHelper:
             pwm = self.smoother.slew_pwm(curve_pwm(temp, AUTO_CURVE))
 
         controllable = is_controllable(hw_type, hwmon, self.root)
-        if not controllable and hw_type == "macsmc":
+        if not controllable and hw_type == "macsmc" and _under(self.root, MACSMC_PARAM).exists():
             # Gate check fails before set_fan_speed's own unlock can run
             # (targets probe 0444, fan_control=N at boot) — acquire, recheck.
             _macsmc_acquire(hwmon, self.root)
             controllable = is_controllable(hw_type, hwmon, self.root)
         if controllable:
-            set_fan_speed(hw_type, hwmon, pwm, self.root)
+            controllable = set_fan_speed(hw_type, hwmon, pwm, self.root)
         self.write_status(mode, controllable, hw_type)
         return mode
 

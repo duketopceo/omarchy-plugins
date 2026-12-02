@@ -193,6 +193,12 @@ def test_asahi_gpu_load_graceful() -> None:
     assert gpu_load is None or (isinstance(gpu_load, int) and 0 <= gpu_load <= 100)
 
 
+def test_asahi_gpu_load_zero_sample_with_engine_counters(monkeypatch) -> None:
+    stats = load(STATS, "system_monitor_stats")
+    monkeypatch.setattr(stats, "_drm_engine_cycles", lambda: {"render": 123})
+    assert stats._asahi_gpu_load(sample_seconds=0) is None
+
+
 def test_collect_gpu_fields() -> None:
     stats = load(STATS, "system_monitor_stats")
     data = stats.collect(sample_seconds=0)

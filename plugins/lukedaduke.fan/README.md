@@ -37,6 +37,17 @@ cd packaging/omarchy-fan-helper && yay -Bi .
 sudo systemctl enable --now omarchy-fan-daemon.service
 ```
 
+### Aurora 7.3 on M1 Max MacBookPro18,2
+
+The package includes an opt-in device-tree overlay for board `t6001-j316c`.
+To enable manual fan control on that board, add `lukedaduke-fan-control` as
+its own line in `/etc/omarchy-mac-boot/dtb-overlays.opt-in`, run
+`sudo update-m1n1`, and reboot. The helper reports read-only when the kernel
+or firmware refuses fan control. Verify that both fans respond after reboot.
+Other boards are unaffected by this overlay. If a kernel changes either fan
+node path, Omarchy may leave the board device tree unmodified, including other
+overlays. Check boot diagnostics and update this overlay before upgrading.
+
 Installing the package replaces a hand-installed
 `/etc/systemd/system/omarchy-fan-daemon.service` that ran the daemon from a
 user-owned plugin folder, and starts the packaged unit in its place.
