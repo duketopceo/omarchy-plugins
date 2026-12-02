@@ -123,7 +123,7 @@ Prior art that shaped the requirements: Paste.app (hotkey paste-at-cursor, full-
 - KTD5. **Warm-start contract.** `open()` renders cached `root.entries`, then `reloadList()`. `applyListPayload` clears and refills the display model, so cached rows stay visible during the refresh — that is what makes perceived open latency zero — while scroll position resets and selection survives only as a clamped index.
 - KTD6. **Paste verification.** The overlay dismisses, then the helper sends a chord and treats a non-zero `copyq paste` as the trigger for it. No clipboard read-back: the chord itself is the signal.
 - KTD7. **Paste is one helper that sends a chord for the focused app.** `bin/copyq-paste.py` defers by default to Omarchy's `o.universal_paste`, which resolves to `Ctrl+V`, or `Ctrl+Shift+V` on the `terminal` tag. Per-app overrides live in `pasteApps` in `~/.config/lukedaduke.copyq/config.json`, keyed by window class or `tag:<name>`, valued `universal`, an explicit chord, or `none`. Class beats tag, tag beats the default. (session-settled: user-directed — chosen over one global chord: terminals and TUIs need different chords, and the tag heuristic is wrong for some apps)
-- KTD8. **Thumbnail bytes are fetched in one round-trip, not one spawn per image.** A per-image `copyq` read costs roughly 22-28ms and dominates reload latency when screenshots are on screen. Fetch every image in a single `copyq eval`, keeping the existing per-image byte cap. The dump stdout cap does not apply to that path, so image bytes write to files directly rather than travelling over stdout.
+- KTD8. **Thumbnail bytes are fetched concurrently, and the existing thread pool is the mechanism.** Measured: seven images cost 175ms serially and 48ms through the existing 4-worker pool, which is what the code already does. Fetching all bytes in one `copyq eval` is **not available** — `read()` inside `copyq eval` returns a non-byte object (verified: `typeof` reports an object with no `length`) while `copyq read <mime> <index>` returns the bytes. The durable win here is the payload and the bench, not the fetch shape.
 
 ### Assumptions
 
@@ -175,22 +175,20 @@ Changed: R4 — paste fallback corrected from typing the clip to sending a chord
 4. A window whose class is unknown and whose tags are empty → falls through to `universal`.
 5. `copyq paste` exits non-zero → the chord helper runs exactly once.
 
-### U3. Batch the thumbnail fetch and make the bench honest
+### U3. Make the bench honest and record the reload baseline
 
 **Files:** `plugins/lukedaduke.copyq/bin/copyq-list.py`, `tests/test_copyq.py`
 
 **Goal.** R6 holds at 80 rows across repeated runs, measured by a bench whose row count is trustworthy.
 
-**Approach.** Two defects. First, thumbnails cost one `copyq` spawn per image (measured 22-28ms each, seven images on screen); KTD8 replaces that with a single `copyq eval` that writes each image to its content-keyed preview file, bypassing the dump's stdout cap. Second, `--bench` currently ignores its argument: `_limit_from_argv` returns the default whenever `sys.argv[1] == "--bench"`, so `--bench 200` benchmarks 80 rows and a later check could report a false pass. Make `--bench` read the trailing integer, and have it report per-stage timings so the PR body can show which term moved. Keep the content-keyed preview file and the existing per-image cap.
+**Approach.** One real defect: `--bench` ignores its argument, because `_limit_from_argv` returns the default whenever `sys.argv[1] == "--bench"`, so `--bench 200` benchmarks 80 rows and a later check could report a false pass. Fix that and have the run report per-stage timings so the PR body can show which term moved. Thumbnail fetching stays on the existing 4-worker pool (KTD8); do not attempt a single-eval byte fetch, which CopyQ cannot support.
 
 **Test Scenarios.**
 1. `--bench 200` loads 200 rows, not 80.
-2. Seven image rows → exactly one `copyq` invocation fetches image bytes.
-3. A warm preview cache and unchanged history → zero preview files are rewritten.
-4. `--bench` at 80 rows reports under 300ms across three consecutive runs.
-5. A filter string appearing only past character 160 in a clip → the row is found, proving the full-text path survived.
+2. A filter string appearing only past character 160 in a clip → the row is found, proving the full-text path survived.
+3. `--bench` at 80 rows reports under 300ms across three consecutive runs.
 
-**Execution note.** Record the before and after numbers; the baseline measured 154-157ms at 80 rows, so the PR must show the improvement rather than re-assert the bound.
+**Execution note.** The measured baseline is 154-157ms at 80 rows, so R6 already passes; the PR must show the bench is trustworthy rather than claim an improvement it did not make.
 
 ### U4. Expandable: provider registry contract
 

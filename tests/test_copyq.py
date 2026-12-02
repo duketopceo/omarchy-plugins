@@ -996,3 +996,26 @@ def test_no_helper_types_clipboard_content() -> None:
             if any(f"/usr/bin/{tool}" in line or f'"{tool}"' in line for tool in _GRAPHICAL_TYPE_HELPERS):
                 offenders.append(f"{path.name}:{lineno}: {stripped}")
     assert offenders == []
+
+
+def test_bench_reads_its_row_count() -> None:
+    """`--bench 200` must load 200 rows; it used to swallow the count."""
+    src = (BIN / "copyq-list.py").read_text()
+    loader = importlib.machinery.SourceFileLoader("copyq_bench", str(BIN / "copyq-list.py"))
+    spec = importlib.util.spec_from_loader("copyq_bench", loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+
+    original = sys.argv
+    try:
+        for argv, expected in (
+            (["copyq-list.py", "--bench", "200"], 200),
+            (["copyq-list.py", "--bench", "80"], 80),
+            (["copyq-list.py", "200"], 200),
+            (["copyq-list.py"], 80),
+            (["copyq-list.py", "--bench"], 80),
+        ):
+            sys.argv = argv
+            assert module._limit_from_argv(80) == expected, argv
+    finally:
+        sys.argv = original
