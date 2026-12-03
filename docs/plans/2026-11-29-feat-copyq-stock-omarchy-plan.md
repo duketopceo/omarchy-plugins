@@ -33,7 +33,8 @@ A multi-line clipboard block pasted from the picker arrived in a chat as one mes
 
 ### Key Decisions
 
-- **KD1.** One history owner stays CopyQ; the overlay stays the surface. Governs R1, R9.
+- **KD1.** One history owner stays CopyQ; the overlay stays the surface, and it replaces the stock clipboard rather than supplementing it. Governs R1, R9. `(session-settled: user-directed — chosen over coexistence with `omarchy.clipboard`: two pickers and two stores was the problem being solved, not a fallback)`
+- **KD7.** Tags are CopyQ's native item tags, surfaced in the picker. Governs R15. `(session-settled: user-directed — chosen over a sidecar tag store: CopyQ already ships `libitemtags.so` with tag/untag/hasTag/clearTags, so a second store would duplicate an existing capability)`
 - **KD2.** Activation and deletion identify rows by content fingerprint, not index. Governs R2.
 - **KD3.** Search matches full item text; the 160-character preview is display-only. Governs R3.
 - **KD4.** Upstream goes through Discussion, then a PR in the shape the maintainer prefers. Governs R11, R12, R13.
@@ -44,7 +45,7 @@ A multi-line clipboard block pasted from the picker arrived in a chat as one mes
 
 **Accuracy**
 
-- R1. CopyQ remains the only history owner; `omarchy.clipboard` stays disabled where this plugin is active.
+- R1. This plugin replaces the stock clipboard rather than sitting beside it: `lukedaduke.copyq` is the only picker, `omarchy.clipboard` is retired on install, its bind is released, and its stale history store is left unread.
 - R2. Enter, Shift+Enter, Delete, and pin/unpin act on the exact row the user saw, verified by a content fingerprint carried from list to activate/remove, with re-locate-by-content fallback when the stored index has shifted.
 - R3. The overlay filter matches against full clip text, bounded per item, not only the 160-character preview.
 - R4. Paste sends the focused app's real paste chord and never types the clip. (per KD6)
@@ -61,7 +62,8 @@ A multi-line clipboard block pasted from the picker arrived in a chat as one mes
 
 **Expandable**
 
-- R8. `copyq-list.py` keeps its row-provider contract, so new providers need no `main()` change.
+- R8. `copyq-list.py` keeps its row-provider contract, so new providers no `main()` change.
+- R15. Tags, pins, and search operators are available in the picker: a row can be tagged, tagged rows are visible, and the filter understands `tag:<name>` and `type:<kind>` alongside plain text. CopyQ's native item tags are the store; there is no second tag table.
 
 **Clean / polish**
 
@@ -99,7 +101,7 @@ A multi-line clipboard block pasted from the picker arrived in a chat as one mes
 ### Scope Boundaries
 
 - **Deferred to follow-up work:** reload under 300ms at 200 rows; a persisted cross-reboot thumbnail cache; `pasteApps` default entries beyond the empty map.
-- **Externally blocked:** R13's upstream PR waits on a maintainer answer to the U6 Discussion. No implementation work starts until that answer exists.
+- **Externally blocked:** the U7 PR waits on a maintainer answer to the U6 Discussion. The U7 preparation work (the port itself, the two paste fixes) is not blocked and can be written in the fork first.
 - **Outside this product's identity:** replacing or restyling CopyQ's Qt main window or tray; clipboard sync across machines; a Paste Actions submenu, colour tools, or annotate; making `omarchy.clipboard` disappear for users who do not install CopyQ.
 
 ### Success Criteria
@@ -136,7 +138,7 @@ Prior art that shaped the requirements: Paste.app (hotkey paste-at-cursor, full-
 
 ### Sequencing
 
-U1 gates every other unit — it publishes the helpers the rest of the work depends on reaching users. U2 anchors the published tree; U3 is independent of U2 and of U4. U4 and U5 are shipped gates that must stay green. U6 is draft-only work. U7 is externally blocked and does not start.
+U1 gates every other unit — it publishes the helpers the rest depend on reaching users. U2 anchors the published tree; U3 is independent of U2. U4 and U5 are shipped gates that must stay green. U8 lands the tag/pin/search behaviour locally; U7 ports that proven behaviour upstream, so U7 follows U8. U6 drafts the Discussion that gates the U7 PR.
 
 ### Product Contract preservation
 
@@ -222,15 +224,46 @@ Changed: R4 — paste fallback corrected from typing the clip to sending a chord
 
 **Test expectation:** none — communication artifacts; the approval gate is the check.
 
-### U7. Upstream PR in the shape the maintainer picks — externally blocked
+### U7. Prepare the upstream port onto `omarchy.clipboard`
 
-**Files:** fork of `omacom/omarchy`
+**Files:** fork of `omacom/omarchy` at `shell/plugins/clipboard/` — `Clipboard.qml`, `ClipboardHistory.js`, `capture.sh`, `manifest.json`, plus `bin/omarchy-clipboard-paste-text`
 
-**Goal.** R13 holds.
+**Goal.** R13 holds: a reviewable upstream PR exists that makes stock's clipboard better without adding a dependency.
 
-**Approach.** Do not start. R13 depends on a maintainer answer to the U6 Discussion, and the two candidate shapes need materially different work — option (a) requires new `Commons.I18n` strings this plugin does not have; option (b) ports pins, search depth, and states onto upstream's `entryKey` model. Building either before the answer is speculative. Recorded here so the ladder is complete; unblocked when the Discussion returns a shape.
+**Approach.** The target is 1413 lines of QML plus shell, with content addressing (`entryKey`) and a `wl-paste --watch` capture path already correct. Port the behaviour our overlay proved, in the order the maintainer is likeliest to accept.
 
-**Test expectation:** none until unblocked.
+Two defects in stock are worth fixing first, because both are small and independently defensible:
+
+- `bin/omarchy-clipboard-paste-text` already supports `--universal`, which routes through `o.universal_paste` and gets terminal detection right. `Clipboard.qml:369` calls `--shift-insert` instead, which reaches `wtype -M shift -k Insert`. Selecting a history row therefore takes the wrong chord in terminals.
+- The same script's final fallback is `wtype -- "$text"`, which types the clip. That is the multi-line defect this plan exists to remove; it should not ship into a new generation of the stock plugin.
+
+The feature port then follows what U8 verifies locally: tags on the entry, pins, and full-text search over the stored text rather than the preview.
+
+**Test Scenarios.**
+1. Stock's paste path resolves through `--universal` and a terminal-tagged window receives `Ctrl+Shift+V`.
+2. `wtype -- "$text"` is gone; a multi-line clip pastes as one block.
+3. A tag added through the new UI survives a shell restart and appears in the filtered list.
+4. Pinned entries sort above unpinned ones and survive restart.
+5. A 200-character clip matches on text past character 60.
+
+**Execution note.** Open the Discussion before the PR; upstream takes suggestions there first. Do not touch `/usr/share/omarchy/` on this machine — work in the fork.
+
+### U8. Tags, pins, and search depth on the local engine first
+
+**Files:** `plugins/lukedaduke.copyq/bin/copyq-list.py`, `plugins/lukedaduke.copyq/Overlay.qml`, `plugins/lukedaduke.copyq/bin/copyq-paste.py`, `tests/test_copyq.py`
+
+**Goal.** R15 holds locally, so U7 ports behaviour that is already proven rather than designed in a fork.
+
+**Approach.** CopyQ ships native item tags — `plugins.itemtags` exposes `tags`, `tag`, `untag`, `hasTag`, `clearTags`, and `libitemtags.so` is loaded. Measured: **0 of 300 history rows currently use them**, because the overlay never surfaced them. So tags are a surfacing job, not a storage job: read them in the dump, render a marker, bind a toggle, and let the filter match `tag:<name>`. Do not build a sidecar tag store. Pins already exist; extend the filter operators to `tag:` and `type:` alongside the plain substring match.
+
+**Test Scenarios.**
+1. A row tagged through the overlay reports that tag on the next dump.
+2. `tag:review` filters to tagged rows only; `type:image` filters to images.
+3. Untagging removes the row from a `tag:` filter.
+4. A tag survives a CopyQ restart.
+5. The filter still matches plain text that looks like an operator, e.g. a clip containing `tag:`.
+
+**Execution note.** CopyQ's tag API is per-index (`plugins.itemtags.tags(i)`); re-resolve the row by fingerprint before tagging, as activation already does.
 
 ---
 
