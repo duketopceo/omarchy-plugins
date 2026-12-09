@@ -64,8 +64,8 @@ Omarchy's built-in `omarchy.bluetooth` / `omarchy.network`, `mohamedmansour.fina
 
 ### Archived
 
-`io.github.duketopceo.notch` (the tabbed notch, v0.4.1 on `main`, v0.5.0 at tag
-`archive/notch-v0.5.0`) and the `island-v02` prototype live in [`archive/`](archive/README.md).
+`io.github.duketopceo.notch` (the tabbed notch, v0.5.0 in [`archive/notch/plugin/`](archive/README.md))
+and the `island-v02` prototype live in [`archive/`](archive/README.md).
 They are not built, tested or installed. The replacement is the Island, planned in
 [`docs/plans/2026-11-14-feat-island-plan.md`](docs/plans/2026-11-14-feat-island-plan.md).
 
