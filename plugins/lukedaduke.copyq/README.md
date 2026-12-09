@@ -47,7 +47,7 @@ SUPER + ALT + V    →  silent copyq next (no UI)
 - Image rows show a thumbnail preview written under `$XDG_RUNTIME_DIR/lukedaduke.copyq/` (content-keyed filename, fetched in parallel).
 - Search matches the full clip text (up to 4 KB per row), not just the 160-char preview.
 - Rows are content-addressed: activate/pin/remove verify the row's fingerprint and re-locate it if clipboard churn shifted indexes, so a paste or delete can never hit the wrong item.
-- Paste is best-effort: `copyq paste` first, then a `wtype`/`wl-paste` fallback on surfaces that ignore it.
+- Paste sends the focused app's own paste chord, never the clip text. When `copyq paste` cannot inject keys (it usually cannot on Wayland), `bin/copyq-paste.py` dispatches [Omarchy's universal paste](https://github.com/omacom-io/omarchy) — `Ctrl+V`, or `Ctrl+Shift+V` for windows carrying the `terminal` tag. Typing the clip is never a fallback: every newline would become a Return and submit a multi-line clip line by line. Per-app overrides live in `pasteApps` (see Config).
 - Opening the overlay calls `copyq hide` so the stock Qt window stays closed on these chords.
 - History load uses one CopyQ `eval` dump (not one process per row).
 - Requires Python `cryptography` (Fernet) for the hot-key vault.
@@ -62,11 +62,24 @@ Optional `~/.config/lukedaduke.copyq/config.json` — missing file or bad JSON u
   "rowLimit": 80,
   "pinsTab": "Pins",
   "hotVault": true,
-  "hotVaultTtlSecs": 1800
+  "hotVaultTtlSecs": 1800,
+  "pasteApps": {}
 }
 ```
 
 `rowLimit` caps history rows (1–200); `pinsTab` names the CopyQ tab used for pins; `hotVault` disables the key vault entirely when false.
+
+`pasteApps` overrides the paste chord per application, keyed by window class or `tag:<name>`. Each value is `"universal"` (defer to Omarchy, the default), an explicit chord such as `"CTRL SHIFT V"`, or `"none"` to copy without pasting. Class beats tag, tag beats the default:
+
+```json
+{
+  "pasteApps": {
+    "SomeTuiThatIsNotTagged": "CTRL SHIFT V",
+    "slack": "none",
+    "tag:floaty": "CTRL SHIFT INSERT"
+  }
+}
+```
 
 ## License
 

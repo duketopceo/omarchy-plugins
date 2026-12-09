@@ -125,10 +125,13 @@ print(JSON.stringify({
 
 
 def _limit_from_argv(default: int) -> int:
-    if len(sys.argv) < 2 or sys.argv[1] == "--bench":
+    # `--bench N` must honour N: it used to swallow the count, so `--bench 200`
+    # silently measured the 80-row default.
+    args = [a for a in sys.argv[1:] if a != "--bench"]
+    if not args:
         return default
     try:
-        value = int(sys.argv[1])
+        value = int(args[0])
     except ValueError:
         return default
     return max(1, min(value, MAX_LIMIT))
