@@ -3,7 +3,7 @@ import json
 import subprocess
 from pathlib import Path
 
-POL = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.notch/NotificationsPolicy.js"
+POL = Path(__file__).resolve().parents[1] / "archive/notch/plugin/NotificationsPolicy.js"
 
 
 def run(expr: str):

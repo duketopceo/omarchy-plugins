@@ -3,7 +3,7 @@ import json
 import subprocess
 from pathlib import Path
 
-FS = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.notch/Fullscreen.js"
+FS = Path(__file__).resolve().parents[1] / "archive/notch/plugin/Fullscreen.js"
 
 
 def run(expr: str):

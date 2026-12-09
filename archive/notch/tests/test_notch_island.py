@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-NOTCH = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.notch"
+NOTCH = Path(__file__).resolve().parents[1] / "plugin"
 ISLAND = NOTCH / "Island.qml"
 MANIFEST = NOTCH / "manifest.json"
 GEOM = NOTCH / "IslandGeom.js"
