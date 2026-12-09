@@ -5,7 +5,7 @@
     {
       "id": "lukedaduke.fan",
       "path": "plugins/lukedaduke.fan",
-      "version": "2.5.1",
+      "version": "2.5.2",
       "kinds": [
         "bar-widget"
       ],
@@ -23,7 +23,7 @@
     {
       "id": "lukedaduke.copyq",
       "path": "plugins/lukedaduke.copyq",
-      "version": "0.2.0",
+      "version": "0.4.1",
       "kinds": [
         "overlay"
       ],
@@ -124,7 +124,7 @@
     {
       "id": "io.github.duketopceo.island",
       "path": "plugins/io.github.duketopceo.island",
-      "version": "0.2.0",
+      "version": "0.4.5",
       "kinds": [
         "panel"
       ],

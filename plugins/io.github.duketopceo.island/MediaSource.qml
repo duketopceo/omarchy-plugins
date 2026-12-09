@@ -10,6 +10,8 @@ Scope {
   id: src
 
   property bool enabled: false
+  // The owner's "Load album art from the web" setting (Media.artUrl).
+  property bool webArt: true
   // True while some window's card is shown; position is ticked only then.
   property bool cardShown: false
 
@@ -23,7 +25,7 @@ Scope {
   readonly property var mprisPlayers: Mpris.players ? Mpris.players.values : []
   readonly property var records: src.toRecords(src.mprisPlayers, src.now)
   readonly property var chosen: src.enabled ? Media.pick(src.records, src.hold.name, src.lastPlayedAt, src.now) : null
-  readonly property var activity: Media.activity(src.chosen, src.now)
+  readonly property var activity: Media.activity(src.chosen, src.now, src.webArt)
   onChosenChanged: src.hold.name = src.chosen ? src.chosen.dbusName : ""
 
   // Reads each player's properties inside the `records` binding, so a play,
@@ -40,6 +42,8 @@ Scope {
       out.push({
         dbusName: name,
         identity: String(p.identity || ""),
+        desktopEntry: String(p.desktopEntry || ""),
+        album: String(p.trackAlbum || ""),
         title: String(p.trackTitle || ""),
         artist: String(p.trackArtist || ""),
         artUrl: String(p.trackArtUrl || ""),

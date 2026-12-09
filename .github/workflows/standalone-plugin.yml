@@ -1,0 +1,58 @@
+name: Standalone Omarchy plugin checks
+
+on:
+  workflow_call:
+    inputs:
+      manifest_path:
+        description: Path to manifest.json relative to repository root
+        required: false
+        type: string
+        default: manifest.json
+      release_checks:
+        description: Apply release-copy checks (symlinks, generated artifacts, host paths)
+        required: false
+        type: boolean
+        default: false
+      ref:
+        description: omarchy-plugins git ref that supplies validation scripts
+        required: false
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout plugin repository
+        uses: actions/checkout@v4
+
+      - name: Checkout Omarchy CI scripts
+        uses: actions/checkout@v4
+        with:
+          repository: duketopceo/omarchy-plugins
+          ref: ${{ inputs.ref }}
+          path: _omarchy-ci
+          sparse-checkout: |
+            scripts/validate-root-manifest.py
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate root manifest
+        run: |
+          python _omarchy-ci/scripts/validate-root-manifest.py \
+            --manifest "${{ inputs.manifest_path }}" \
+            $([[ "${{ inputs.release_checks }}" == "true" ]] && echo --release)
+
+      - name: Check release readiness (repo root)
+        if: hashFiles('check-release-readiness.py') != ''
+        run: python check-release-readiness.py
+
+      - name: Check release readiness (scripts/)
+        if: hashFiles('scripts/check-release-readiness.py') != '' && hashFiles('check-release-readiness.py') == ''
+        run: python scripts/check-release-readiness.py
