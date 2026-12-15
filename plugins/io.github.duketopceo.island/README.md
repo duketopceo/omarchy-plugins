@@ -14,6 +14,16 @@ System, Dayflow, More and Messages as tiles, rings and badges in a proportional 
 
 ## Pages
 
+The Agents source checks for attention every 15 seconds in the background (3 seconds
+while its page is open). A waiting agent stays visible in the pill, and a measured
+working-to-done transition produces a short notice. Standalone Codex processes are
+listed only when their window can be identified; their status remains unknown.
+The More page opens Notification Center when it is installed and enabled.
+Recently written `.part` and `.crdownload` files in the Downloads directory show
+received bytes, not a percentage; this is a recent-activity signal and excludes
+downloads elsewhere. A running `omarchy update` shows an update activity without
+claiming a percentage. Both signals are checked every 10 seconds.
+
 The card opens on Home. The chip row under it holds Home, Music, Agents,
 System and More; a page shows only when its source is detected (Home, System
 and More always). Shots, Messages and Dayflow are listed under More, and one
@@ -209,10 +219,23 @@ the Island's HUD stops. The HUD only reads; it never changes either level.
 
 ## Install
 
+Requires Omarchy with Quickshell, Hyprland, Python 3 and `qs`. Optional
+integrations appear only when their corresponding applications are available.
+For example, the Agents page uses Herdr or Claude Code; Notification Center,
+Dayflow, WordInk, Blip and Snapdex each need their own installation.
+
 ```bash
-./scripts/install.sh --link
-omarchy plugin enable io.github.duketopceo.island
+omarchy plugin add https://github.com/duketopceo/omarchy-island.git --enable
 ```
+
+To remove it:
+
+```bash
+omarchy plugin remove io.github.duketopceo.island
+```
+
+For development from the `omarchy-plugins` umbrella repository, use its
+`scripts/install.sh --link` installer instead.
 
 ## Settings
 

@@ -114,6 +114,19 @@ def test_claude_background_session_has_no_window(tmp_path):
     assert out["sessions"][0]["address"] == "" and out["sessions"][0]["name"] == "nuclear sim"
 
 
+def test_codex_cli_is_shown_only_when_linked_to_a_window(tmp_path):
+    root = tmp_path / "root"
+    proc(root, 700, 600)
+    (root / "proc/700/comm").write_text("codex\n")
+    proc(root, 701, 1)
+    (root / "proc/701/comm").write_text("codex\n")
+    proc(root, 600, 1)
+    out = run(tmp_path, {"hyprctl": f"echo '{json.dumps(CLIENTS)}'"})
+    assert [s["id"] for s in out["sessions"]] == ["codex:700"]
+    assert out["sessions"][0]["address"] == "0xaaab7473bcd0"
+    assert out["sessions"][0]["status"] == "unknown"
+
+
 def test_herdr_failure_is_not_fatal(tmp_path):
     out = run(tmp_path, {"herdr-app": "exit 3"})
     assert out["herdr"] is True and out["sessions"] == []
@@ -175,6 +188,15 @@ def test_counts_text():
     data = {"sessions": [s("herdr", "a", "blocked"), s("herdr", "b", "working"), s("herdr", "c", "working")]}
     assert js(f"A.countsText(A.rows({json.dumps(data)}))") == "1 needs you · 2 working"
     assert js("A.countsText([])") == ""
+
+
+def test_attention_waits_for_baseline_and_reports_real_transitions():
+    assert js("A.attentionStep(null, [{id:'a',status:'done'}]).completed") == 0
+    assert js("A.attentionStep({a:'working'}, [{id:'a',status:'done'}]).completed") == 1
+    assert js("A.attentionStep({a:'working'}, [{id:'a',status:'waiting'}]).needs") == 1
+    assert js("A.attentionStep({a:'working'}, [{id:'a',status:'unknown'}]).completed") == 0
+    assert js("A.rows({sessions:[{id:'codex:1',app:'codex',status:'unknown'}]})[0].statusLabel") == "status unknown"
+    assert js("A.rows({sessions:[{id:'codex:1',app:'codex',status:'unknown'}]})[0].status") == "unknown"
 
 
 def test_focus_commands_claude_window():

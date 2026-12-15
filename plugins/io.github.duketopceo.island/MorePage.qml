@@ -24,7 +24,7 @@ Item {
 
   // Omacontrol joins the grid as the last tile while it is available.
   readonly property bool omacontrol: !!island && island.omacontrolAvailable === true
-  readonly property var tiles: page.omacontrol ? page.entries.concat(["omacontrol"]) : page.entries
+  readonly property var tiles: page.entries.concat(page.omacontrol ? ["omacontrol"] : []).concat(page.island && page.island.notificationCenterAvailable ? ["notifications"] : [])
 
   function count() { return page.tiles.length }
   function heightFor(n) {
@@ -69,10 +69,11 @@ Item {
         HoverButton {
           id: item
           anchors.fill: parent
-          hint: cell.modelData === "omacontrol" ? "Open Omacontrol settings" : "Open " + Pages.label(cell.modelData)
+          hint: cell.modelData === "omacontrol" ? "Open Omacontrol settings" : (cell.modelData === "notifications" ? "Open notification history" : "Open " + Pages.label(cell.modelData))
           radius: Commons.Style.cornerRadius + Commons.Style.spacing.xxl
           onClicked: {
             if (cell.modelData === "omacontrol") page.island.openOmacontrol("open")
+            else if (cell.modelData === "notifications") page.island.openNotificationCenter()
             else page.openPage(cell.modelData)
           }
 
@@ -109,7 +110,7 @@ Item {
             anchors.topMargin: Commons.Style.spacing.lg
             width: Math.min(implicitWidth, parent.width - Commons.Style.spacing.xxl * 2)
             horizontalAlignment: Text.AlignHCenter
-            text: cell.modelData === "omacontrol" ? "Omacontrol" : Pages.label(cell.modelData)
+            text: cell.modelData === "omacontrol" ? "Omacontrol" : (cell.modelData === "notifications" ? "Notifications" : Pages.label(cell.modelData))
           }
         }
       }
