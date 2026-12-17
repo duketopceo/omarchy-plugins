@@ -1,21 +1,22 @@
 // The expanded card's pages: which chips show, what More lists, and page ids.
 // ES5, no Qt types; node tests load it with require().
 //
-// avail = { music, agents, shots, messages, dayflow }: the page's backend is
+// avail = { music, agents, shots, messages, dayflow, shelf }: the page's backend is
 //   detected and its setting is on. Home, System, More and Settings always exist.
-// live  = { shots, messages, dayflow }: the page has something live now
-//   (an unseen screenshot, an unread message, Dayflow recording or paused).
+// live  = { shots, messages, dayflow, shelf }: the page has something live now
+//   (an unseen screenshot, an unread message, Dayflow recording or paused,
+//   files on the shelf).
 
-var PAGE_IDS = ["home", "music", "agents", "system", "more", "shots", "messages", "dayflow", "settings"]
+var PAGE_IDS = ["home", "music", "agents", "system", "more", "shots", "messages", "dayflow", "shelf", "settings"]
 var LABELS = {
   home: "Home", music: "Music", agents: "Agents", system: "System", more: "More",
-  shots: "Shots", messages: "Messages", dayflow: "Dayflow", settings: "Settings"
+  shots: "Shots", messages: "Messages", dayflow: "Dayflow", shelf: "Shelf", settings: "Settings"
 }
 var BASE = ["home", "music", "agents", "system"]
 var ALWAYS = { home: true, system: true, more: true, settings: true }
 // Fixed order on the More page, and the order live pages are promoted in.
-var MORE_ORDER = ["shots", "messages", "dayflow"]
-var PROMOTE_ORDER = ["messages", "shots", "dayflow"]
+var MORE_ORDER = ["shots", "messages", "dayflow", "shelf"]
+var PROMOTE_ORDER = ["messages", "shots", "dayflow", "shelf"]
 var MAX_CHIPS = 6
 
 function exists(id, avail) {
