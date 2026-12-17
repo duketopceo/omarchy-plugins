@@ -140,6 +140,16 @@
       "export": "not applicable"
     },
     {
+      "id": "island_reminder",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "the earliest pending omarchy-reminder label and fire time as a countdown in the Island",
+      "egress": "none; runs Omarchy's own read-only `omarchy-reminder show --json` (the reminder text comes from the owner's own reminders)",
+      "retention": "in memory only, replaced every 60 s, when the card opens and once just after the next fire time; nothing written to disk",
+      "pause": true,
+      "delete": "nothing to delete; turning the reminders setting off clears the in-memory countdown. The Island never sets or clears a reminder",
+      "export": "not applicable"
+    },
+    {
       "id": "island_messages_counts",
       "owner": "io.github.duketopceo.island",
       "purpose": "unread message counts per chat on the Messages page",

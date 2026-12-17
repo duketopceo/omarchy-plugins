@@ -119,6 +119,7 @@ the top.
 | Screen recording | Omarchy's recorder (`omarchy screenrecord`) | elapsed time, Stop (`omarchy-capture-screenrecording --stop-recording`) | 88 |
 | Volume and brightness (opt-in) | PipeWire default sink, internal backlight | level bar, about 1.6 s | 80 |
 | Timer | the Island's own | pause or resume, +1 min, cancel | 70 |
+| Reminder | `omarchy-reminder show --json` (polled every 60 s and when the card opens; read-only) | countdown to the next pending reminder (`4:59` under 10 min, `12m`, `1h 5m`), label and fire time on the card; no controls | 60 |
 | Media | MPRIS | art, title and artist, scrub, previous, play or pause, next | 50 |
 | Calendar | `bin/island-calendar` (see below) | next event title and time, Join for a meeting link | 40 |
 | Charging | `/sys/class/power_supply` | percent and time to full, about 6 s | 30 |
@@ -258,6 +259,7 @@ Island writes nothing else there.
 | `dnd` | true | true/false | show Do Not Disturb and its card button |
 | `bluetooth` | true | true/false | show Bluetooth audio devices |
 | `calendar` | true | true/false | show the next calendar event (off stops the poll) |
+| `reminders` | true | true/false | show the countdown of the next `omarchy-reminder` timer (off stops the poll) |
 | `alerts` | true | true/false | show transient alerts |
 | `weather` | true | true/false | show the weather on Home (only while Omarchy's weather widget is in the bar) |
 | `agents` | true | true/false | show the Agents page (off stops its reads) |

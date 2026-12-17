@@ -143,6 +143,12 @@ Item {
     enabled: root.settings.calendar === true
   }
 
+  // Pending omarchy-reminder countdown (KTD8); read-only.
+  ReminderSource {
+    id: reminder
+    enabled: root.settings.reminders === true && root.tools["omarchy-reminder"] === true
+  }
+
   // ---- indicators: mic and camera in use, Do Not Disturb (R8-R10) ----
   PrivacySource {
     id: privacy
@@ -472,6 +478,7 @@ Item {
     homeStatus.refresh()
     root.refreshMore()
     root.refreshAgents()
+    reminder.refresh()
   }
   onOpenPagesChanged: {
     if (root.pageOpen("home")) root.refreshWeather()
@@ -481,7 +488,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
+                                     calendar.activity, reminder.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()

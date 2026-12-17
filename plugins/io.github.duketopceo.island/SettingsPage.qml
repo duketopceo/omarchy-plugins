@@ -33,6 +33,7 @@ Item {
     { key: "dnd", label: "DND" },
     { key: "bluetooth", label: "Bluetooth" },
     { key: "calendar", label: "Calendar" },
+    { key: "reminders", label: "Reminders" },
     { key: "alerts", label: "Alerts" },
     { key: "weather", label: "Weather" },
     { key: "sansFont", label: "Sans font" },
