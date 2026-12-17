@@ -124,6 +124,7 @@ the top.
 | Calendar | `bin/island-calendar` (see below) | next event title and time, Join for a meeting link | 40 |
 | Charging | `/sys/class/power_supply` | percent and time to full, about 6 s | 30 |
 | Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the ear or bubble | 20 |
+| Your scripts | `bin/island-live` (see Scripting) | text and a card line; display only | 20-45, always below Island's own attention activities |
 
 - Media stays for 10 minutes after a player pauses. The pill shows the album
   art as a rounded thumbnail on the left and equalizer bars on the right (still
@@ -219,6 +220,21 @@ and media popups; the Island shows only output volume, mute and the internal
 backlight. `omarchy-plugin-enable omarchy.osd` brings Omarchy's OSD back and
 the Island's HUD stops. The HUD only reads; it never changes either level.
 
+## Scripting
+
+Any script can post a live activity with `bin/island-live` (the plugin's
+`bin/` directory); `LIVE.md` is the full contract.
+
+```sh
+island-live set build --text "Deploy" --progress 0.4 --priority live
+island-live drop build
+island-live list
+```
+
+Entries are display only, expire on their own (5 minutes unless refreshed,
+1 hour at most), are limited to 8, and rank at 45 or below. Turn them off with
+the `live` setting.
+
 ## Install
 
 Requires Omarchy with Quickshell, Hyprland, Python 3 and `qs`. Optional
@@ -266,6 +282,7 @@ Island writes nothing else there.
 | `messages` | true | true/false | show the Messages page from Blip's unread counts |
 | `dayflow` | true | true/false | show the Dayflow page |
 | `shots` | true | true/false | show the Shots page |
+| `live` | true | true/false | show live activities posted by your scripts (off stops the poll) |
 | `sansFont` | true | true/false | draw the card and pill in Adwaita Sans (falls back to the shell font when it is not installed); off keeps the shell's monospace face |
 
 The Settings page in the card edits all of these.

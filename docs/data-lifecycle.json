@@ -150,6 +150,16 @@
       "export": "not applicable"
     },
     {
+      "id": "island_external",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "live activities the owner's own scripts post with island-live, shown in the Island pill and card",
+      "egress": "none; display-only JSON files (id, text, card, glyph, priority, progress, ttl, time) in $XDG_RUNTIME_DIR/island/live/, read locally by the Island; no field can open a link or run a command",
+      "retention": "tmpfs only: each entry expires 5 minutes after it was last set (at most 1 hour) and is pruned on the next post; at most 8 entries; everything is gone at logout",
+      "pause": true,
+      "delete": "island-live drop <id>, or delete the files in $XDG_RUNTIME_DIR/island/live/",
+      "export": "not applicable"
+    },
+    {
       "id": "island_messages_counts",
       "owner": "io.github.duketopceo.island",
       "purpose": "unread message counts per chat on the Messages page",

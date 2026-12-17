@@ -340,6 +340,11 @@ Item {
     active: true
     interval: 10000
   }
+  ExternalSource {
+    id: externalSrc
+    enabled: root.settings.live === true
+    helperDir: root.helperDir
+  }
   readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data) : []
   // Home's one-line agent summary, e.g. "1 needs you · 2 working".
   readonly property string agentsSummary: Agents.countsText(root.agentRows)
@@ -488,7 +493,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, reminder.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
+                                     calendar.activity, reminder.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
