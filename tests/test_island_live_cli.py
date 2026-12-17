@@ -7,6 +7,7 @@ import os
 import stat
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.island"
@@ -106,7 +107,8 @@ def test_symlinked_entry_and_symlinked_dir_are_ignored(tmp_path):
     live(tmp_path, "set", "a", "--text", "x")
     d = tmp_path / "island/live"
     secret = tmp_path / "elsewhere.json"
-    secret.write_text(json.dumps({"id": "evil", "text": "x", "updated": 9e12, "ttl": 3600}))
+    # A fresh, valid entry: only the symlink refusal can keep it out of the list.
+    secret.write_text(json.dumps({"id": "evil", "text": "x", "updated": time.time(), "ttl": 3600}))
     (d / "evil.json").symlink_to(secret)
     assert [e["id"] for e in json.loads(live(tmp_path, "list").stdout)["entries"]] == ["a"]
     # a live dir that is itself a symlink is refused on write and reads as empty

@@ -235,6 +235,20 @@ def test_serialize_parse_round_trip_keeps_items_held_and_quiet():
 
 
 @needs_node
+def test_restored_entry_is_not_overwritten_by_a_reused_live_id():
+    # After a restart the server numbers notifications from 1 again: a new id 5 is a different
+    # notification from the stored entry 5, so both stay, the new one first.
+    stored = json.dumps({"v": 1, "items": [{"id": "5", "appName": "old", "title": "yesterday", "body": "",
+                                            "urgency": "normal", "at": 1, "read": True}]})
+    m = js(f"""(function () {{ var m = N.parse({json.dumps(stored)});
+      return N.receive(m, {{id: 5, appName: 'new', summary: 'today'}}, 2).model; }})()""")
+    assert [i["title"] for i in m["items"]] == ["today", "yesterday"]
+    # Saving and reloading again does not stack prefixes.
+    again = js(f"N.parse(N.serialize(N.parse({json.dumps(stored)}))).items[0].id")
+    assert again == js(f"N.parse({json.dumps(stored)}).items[0].id")
+
+
+@needs_node
 def test_parse_is_defensive_and_caps_to_100():
     assert js("N.parse('garbage{')") == js("N.initial()")
     assert js("N.parse('[1]')") == js("N.initial()")

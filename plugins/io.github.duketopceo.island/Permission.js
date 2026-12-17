@@ -9,7 +9,10 @@
 //          or {"type":"hello","state":"hidden"}   fall through to the terminal
 //   client -> {"type":"request","id":"<8-64 chars of A-Za-z0-9_->","tool":"Bash",
 //              "command":"rm -rf build/","cwd":"/work/island"}
-//             Bash sends "command"; file tools send "path" instead.
+//             Bash and WebFetch send "command"; the built-in file tools
+//             (FILE_TOOLS) send "path". Any other tool, a tool sending the
+//             other key, or text longer than SHOW_MAX is dropped: the card
+//             must show everything an Allow approves.
 //   island -> {"type":"reply","id":"<same id>","behavior":"allow"|"deny"}
 //
 // A request is queued only while the window is not hidden. Island never
@@ -20,6 +23,9 @@
 
 var TTL_MS = 95000
 var CAP = 300
+var SHOW_MAX = 200
+var COMMAND_TOOLS = ["Bash", "WebFetch"]
+var FILE_TOOLS = ["Edit", "MultiEdit", "NotebookEdit", "Write", "Read"]
 var ID = /^[A-Za-z0-9_-]{8,64}$/
 
 function _json(text) {
@@ -49,9 +55,11 @@ function normalize(o) {
   if (typeof o.tool !== "string") return null
   var tool = clean(o.tool)
   if (tool === "") return null
-  var what = typeof o.command === "string" ? o.command : typeof o.path === "string" ? o.path : ""
-  var summary = clean(what)
-  if (summary === "") return null
+  var key = COMMAND_TOOLS.indexOf(o.tool) >= 0 ? "command" : FILE_TOOLS.indexOf(o.tool) >= 0 ? "path" : ""
+  if (key === "" || typeof o[key] !== "string") return null
+  // Never elide: a summary the card cannot show whole is dropped (the terminal asks instead).
+  var summary = clean(o[key])
+  if (summary === "" || summary.length > SHOW_MAX) return null
   return { id: o.id, tool: tool, summary: summary, folder: folderOf(o.cwd) }
 }
 
@@ -132,6 +140,6 @@ function clickOk(g, id, now) { return id !== "" && g.id === id && now - g.since 
 if (typeof module !== "undefined") module.exports = {
   PRIORITY: PRIORITY, GUARD_MS: GUARD_MS, activity: activity, position: position,
   guardInitial: guardInitial, guardSeen: guardSeen, clickOk: clickOk,
-  TTL_MS: TTL_MS, clean: clean, folderOf: folderOf, normalize: normalize, initial: initial, count: count, head: head,
+  TTL_MS: TTL_MS, SHOW_MAX: SHOW_MAX, clean: clean, folderOf: folderOf, normalize: normalize, initial: initial, count: count, head: head,
   handleLine: handleLine, respond: respond, dropConn: dropConn, prune: prune
 }

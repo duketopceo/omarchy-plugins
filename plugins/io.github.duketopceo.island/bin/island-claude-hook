@@ -7,8 +7,14 @@
 
 permission: reads the hook JSON on stdin and asks the Island over
 $XDG_RUNTIME_DIR/island/permission.sock (wire protocol: top of Permission.js).
-The socket peer must be the quickshell binary (SO_PEERCRED + /proc/<pid>/exe),
-or nothing is sent. It prints a decision only for a valid "allow" or "deny"
+The socket peer must be the Omarchy shell (SO_PEERCRED): the quickshell binary,
+started with the root-owned config -p /usr/share/omarchy/shell, with this
+account's home and no code-loading variables (LD_*, QML import paths, Qt plugin
+paths), so another quickshell a same-user process starts with its own config or
+home is refused. Otherwise nothing is sent. Only Bash (command), WebFetch (url)
+and the built-in file tools (path) are sent, and only when the text is short
+enough for the card to show whole (SHOW_MAX); anything else stays in the
+terminal. It prints a decision only for a valid "allow" or "deny"
 reply on the same connection within the deadline (90 s). Every other path
 (no socket, wrong peer, hidden Island, AskUserQuestion, ExitPlanMode, malformed
 input, closed socket, garbage, deadline, any error) prints nothing, so Claude
@@ -23,8 +29,8 @@ output, file contents and command arguments are never written. This redaction
 mirrors Steps.js (KTD7); keep the two in step.
 
 Always exits 0. ISLAND_CLAUDE_HOOK_DEADLINE (seconds) can only shorten the permission wait
-(clamped to 90). The accepted peer executables are the fixed PEER_EXES paths;
-there is no environment override.
+(clamped to 90). The accepted peer executables and shell path are fixed
+constants; there is no environment override.
 """
 
 from __future__ import annotations
@@ -32,6 +38,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import pwd
 import re
 import secrets
 import signal
@@ -44,11 +51,18 @@ from urllib.parse import urlsplit
 WAIT_SECONDS = 90.0
 # The only executables accepted as the socket peer (real paths of whichever exist).
 PEER_EXES = ("/usr/bin/quickshell", "/usr/sbin/quickshell", "/usr/bin/qs", "/usr/sbin/qs")
+# The only config the peer may run: root-owned, so a same-user process cannot change it.
+SHELL_PATH = "/usr/share/omarchy/shell"
+SHELL_FLAGS = ("-n", "--no-duplicate", "-d", "--daemonize")
+# Variables that load other code into a process; the peer must have none of them set.
+CODE_ENV = ("QML_IMPORT_PATH", "QML2_IMPORT_PATH", "QT_PLUGIN_PATH", "QT_QPA_PLATFORM_PLUGIN_PATH")
 HELLO_SECONDS = 3.0
 CONNECT_SECONDS = 1.0
 MAX_LINE = 65536
 MAX_STEPS = 4
-MAX_SEND = 2000
+# The card shows at most this many characters whole; a longer command is left to the terminal.
+SHOW_MAX = 200
+MAX_PROC = 65536
 SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PROGRAM = re.compile(r"^[A-Za-z0-9._+-]{1,32}$")
 HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
@@ -97,7 +111,51 @@ def peer_is_island(sock: socket.socket) -> bool:
         return False
     if exe.endswith(" (deleted)"):  # the package was upgraded under a running shell
         exe = exe[: -len(" (deleted)")]
-    return os.path.realpath(exe) in expected_exes()
+    return os.path.realpath(exe) in expected_exes() and peer_launch_ok(pid)
+
+
+def _proc_list(pid: int, name: str) -> list[str] | None:
+    try:
+        with open(f"/proc/{pid}/{name}", "rb") as f:
+            raw = f.read(MAX_PROC + 1)
+    except OSError:
+        return None
+    if len(raw) > MAX_PROC:
+        return None
+    return raw.decode("utf-8", "replace").split("\0")[:-1] if raw else []
+
+
+def peer_launch_ok(pid: int) -> bool:
+    argv = _proc_list(pid, "cmdline")
+    env = _proc_list(pid, "environ")
+    if argv is None or env is None:
+        return False
+    return launch_is_island(argv, dict(e.split("=", 1) for e in env if "=" in e))
+
+
+def launch_is_island(argv: list[str], env: dict) -> bool:
+    """True only for the Omarchy shell: -p SHELL_PATH plus SHELL_FLAGS, this account's home,
+    and no code-loading variable set."""
+    paths = []
+    args = iter(argv[1:])
+    for a in args:
+        if a in ("-p", "--path"):
+            paths.append(next(args, ""))
+        elif a.startswith("--path="):
+            paths.append(a[len("--path="):])
+        elif a not in SHELL_FLAGS:
+            return False
+    if len(paths) != 1 or os.path.realpath(paths[0]) != os.path.realpath(SHELL_PATH):
+        return False
+    if any(k.startswith("LD_") and v for k, v in env.items()):
+        return False
+    if any(env.get(k) for k in CODE_ENV):
+        return False
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        return False
+    return bool(env.get("HOME")) and os.path.realpath(env["HOME"]) == os.path.realpath(home)
 
 
 class Wire:
@@ -143,12 +201,14 @@ def request_fields(data: dict) -> dict | None:
     elif tool == "WebFetch":
         what = _s(ti.get("url"))
         key = "command"
-    else:
+    elif tool in FILE_VERBS:
         what = next((_s(ti.get(k)) for k in FILE_KEYS if _s(ti.get(k))), "")
         key = "path"
-    if not what.strip():
-        return None  # nothing to show: leave it to the terminal
-    req[key] = what[:MAX_SEND]
+    else:
+        return None  # other tools (MCP included) have arguments the card cannot show
+    if not what.strip() or len(what) > SHOW_MAX:
+        return None  # nothing to show, or more than the card shows whole: the terminal
+    req[key] = what
     return req
 
 

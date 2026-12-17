@@ -282,7 +282,10 @@ function serialize(model) {
 
 function _entry(e) {
   if (e === null || typeof e !== "object" || typeof e.id !== "string" || e.id === "") return null
-  var out = { id: e.id.slice(0, 64), appName: plain(e.appName, MAX_APP) || "Notification",
+  // Stored ids get an "r:" prefix (once): a restarted server numbers notifications from 1 again,
+  // and a new id 5 must not overwrite yesterday's stored entry 5. Live ids are uints, never "r:".
+  var id = e.id.indexOf("r:") === 0 ? e.id.slice(0, 64) : ("r:" + e.id).slice(0, 64)
+  var out = { id: id, appName: plain(e.appName, MAX_APP) || "Notification",
               title: plain(e.title, MAX_TITLE), body: plain(e.body, MAX_BODY), urgency: _urgency(e.urgency),
               at: typeof e.at === "number" && isFinite(e.at) ? e.at : 0, read: e.read === true,
               // A reloaded entry has no live sender, so it has no action to run.

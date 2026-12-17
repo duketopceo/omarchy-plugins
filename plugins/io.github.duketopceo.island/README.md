@@ -289,15 +289,23 @@ claude plugin marketplace remove island-local
 How a permission prompt behaves:
 
 - The helper asks the Island on `$XDG_RUNTIME_DIR/island/permission.sock` and
-  first checks that the socket peer is the `quickshell` binary. If it is not,
-  nothing is sent.
+  first checks that the socket peer is the Omarchy shell: the `quickshell`
+  binary started with `-p /usr/share/omarchy/shell`, your home, and no
+  `LD_*`, QML import or Qt plugin path variables. If it is not (for example a
+  second `quickshell` some command started with its own config), nothing is
+  sent.
 - It prints Allow or Deny only for an answer you clicked, within 90 s. In every
   other case it prints nothing and Claude Code shows its normal terminal
   prompt: Island not running, permissions off, window hidden (fullscreen), no
   answer in time, a closed socket, malformed input, any error.
 - `AskUserQuestion` and plan approval (`ExitPlanMode`) always go to the
-  terminal. Only Bash, file tools and WebFetch prompts are offered to the
-  Island; the answer is Allow once or Deny, never a saved rule.
+  terminal. Only Bash (the command), WebFetch (the URL) and the built-in file
+  tools Edit, MultiEdit, NotebookEdit, Write and Read (the path) are offered
+  to the Island, and only when the command, URL or path is at most 200
+  characters, so the card always shows all of what Allow approves. MCP and
+  every other tool, and anything longer, go to the terminal. The answer is
+  Allow once or Deny, never a saved rule. For file tools the card shows the
+  path, not the new contents.
 - With the setting on, a pending prompt shows "Allow?" in the pill (with a
   count above one) at the top priority, but never opens the card by itself.
   Open the card with the usual hover: it shows the tool, the command or path,

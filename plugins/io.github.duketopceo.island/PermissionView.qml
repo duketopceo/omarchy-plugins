@@ -73,9 +73,13 @@ Item {
       }
     }
 
+    // The whole summary, always: Permission.js drops anything over SHOW_MAX, and a long
+    // unbroken token wraps anywhere instead of running off the card.
     Txt {
       width: parent.width
       wrap: true
+      wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+      maximumLineCount: 8
       text: view.request ? view.request.summary : ""
     }
 

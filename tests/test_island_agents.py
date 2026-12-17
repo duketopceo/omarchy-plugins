@@ -215,10 +215,19 @@ def test_step_file_that_is_a_symlink_is_skipped(tmp_path):
     rt = tmp_path / "rt"
     live_claude(tmp_path)
     real = tmp_path / "elsewhere.json"
-    real.write_text(json.dumps({"steps": STEPS}))
+    # A fully valid step file: only the lstat/S_ISREG guard can keep it out.
+    real.write_text(json.dumps({"sessionId": "secret-id", "steps": STEPS}))
     d = rt / "island/claude"
     d.mkdir(parents=True)
     (d / "secret-id.json").symlink_to(real)
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
+    assert "steps" not in out["sessions"][0]
+
+
+def test_oversized_step_file_is_skipped(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    step_file(rt, "secret-id", {"sessionId": "secret-id", "steps": STEPS, "pad": "x" * 20000})
     out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
     assert "steps" not in out["sessions"][0]
 
