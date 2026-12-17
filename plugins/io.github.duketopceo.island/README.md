@@ -379,6 +379,8 @@ qs -p /usr/share/omarchy/shell ipc call island state           # JSON, one objec
 qs -p /usr/share/omarchy/shell ipc call island timer 5m        # "ok" or "invalid"
 qs -p /usr/share/omarchy/shell ipc call island act media toggle
 qs -p /usr/share/omarchy/shell ipc call island preview charging # sample alert
+qs -p /usr/share/omarchy/shell ipc call island inbox open          # or clear; "off" unless the Island owns notifications
+qs -p /usr/share/omarchy/shell ipc call island quiet toggle          # focus mode: on, off or toggle
 ```
 
 `act <id> <action>` does what the matching card control does and returns `ok`

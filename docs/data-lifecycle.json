@@ -170,6 +170,16 @@
       "export": "not applicable"
     },
     {
+      "id": "island_notifications",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "opt-in notification inbox: when the owner turns the Island inbox on and disables omarchy.notifications through Omarchy, the Island receives desktop notifications, shows a banner and keeps them in the Inbox page with focus mode and a digest of held ones",
+      "egress": "none; notification text is stored and shown as plain text on this machine only, never put in a command line, and digests are built locally from counts, app names and titles",
+      "retention": "at most 100 inbox entries and 100 held entries in the Island's own state file (directory 0700, file 0600, written by temporary file and rename), plus the manual focus flag; the oldest entry is dropped first; the Island never enables or disables Omarchy's notification service",
+      "pause": true,
+      "delete": "Clear all or Dismiss on the Inbox page, turn the inbox setting off (the server stops, the file stays until cleared), or delete the island inbox state file",
+      "export": "not applicable"
+    },
+    {
       "id": "island_messages_counts",
       "owner": "io.github.duketopceo.island",
       "purpose": "unread message counts per chat on the Messages page",

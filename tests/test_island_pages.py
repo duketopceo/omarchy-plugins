@@ -85,7 +85,7 @@ def test_normalize_aliases_and_unknowns():
 
 def test_label_for_each_page():
     labels = js("P.PAGE_IDS.map(P.label)")
-    assert labels == ["Home", "Music", "Agents", "System", "More", "Shots", "Messages", "Dayflow", "Shelf", "Settings"]
+    assert labels == ["Home", "Music", "Agents", "System", "More", "Shots", "Messages", "Dayflow", "Shelf", "Inbox", "Settings"]
 
 
 def test_reachable_falls_back_to_home():
@@ -171,3 +171,35 @@ def test_six_chip_cap_holds_with_shelf_live():
 def test_shelf_open_page_keeps_its_chip_after_it_empties():
     r = js(f"P.chips({json.dumps(SHELF)}, {{}}, 'shelf')")
     assert "shelf" in r["chips"] and len(r["chips"]) <= 6
+
+
+INBOX = {**SHELF, "inbox": True}
+
+
+def test_inbox_is_listed_under_more_only_while_its_gate_is_open():
+    assert "inbox" in chips(INBOX)["more"]
+    assert "inbox" not in chips(SHELF)["more"]
+    assert "inbox" not in chips({}, {"inbox": True})["chips"]
+
+
+def test_inbox_is_a_chip_only_while_unread_exist_and_has_a_label():
+    assert "inbox" not in chips({"inbox": True}, {})["chips"]
+    assert chips({"inbox": True}, {"inbox": True})["chips"] == ["home", "system", "inbox", "more"]
+    assert js("P.label('inbox')") == "Inbox" and js("P.normalize('inbox')") == "inbox"
+    assert js("P.reachable('inbox', {inbox: true})") == "inbox"
+    assert js("P.reachable('inbox', {})") == "home"
+
+
+def test_six_chip_cap_holds_with_shelf_and_inbox_both_live():
+    r = chips(INBOX, {"messages": True, "shots": True, "dayflow": True, "shelf": True, "inbox": True})
+    assert len(r["chips"]) == 6 and r["chips"][-1] == "more"
+    assert "shelf" in r["more"] and "inbox" in r["more"]
+    r = chips({"shelf": True, "inbox": True}, {"shelf": True, "inbox": True})
+    assert r["chips"] == ["home", "system", "inbox", "shelf", "more"]
+    r = chips({"agents": True, "music": True, "shelf": True, "inbox": True}, {"shelf": True, "inbox": True})
+    assert len(r["chips"]) <= 6 and r["chips"][-1] == "more"
+
+
+def test_open_inbox_page_keeps_its_chip_after_it_stops_being_live():
+    r = js(f"P.chips({json.dumps(INBOX)}, {{}}, 'inbox')")
+    assert "inbox" in r["chips"] and len(r["chips"]) <= 6
