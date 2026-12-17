@@ -387,7 +387,8 @@ Item {
   property int attentionNeeds: 0
   PollSource {
     id: agentsSrc
-    command: ["/usr/bin/python3", root.helperDir + "/island-agents"]
+    command: root.settings.steps === true ? ["/usr/bin/python3", root.helperDir + "/island-agents"]
+                                          : ["/usr/bin/python3", root.helperDir + "/island-agents", "--no-steps"]
     active: root.settings.agents === true
     interval: root.pageOpen("agents") ? 3000 : 15000
     Component.onCompleted: root.refreshAgents()
@@ -413,7 +414,7 @@ Item {
     enabled: root.settings.live === true
     helperDir: root.helperDir
   }
-  readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data) : []
+  readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data, {steps: root.settings.steps === true}) : []
   // Home's one-line agent summary, e.g. "1 needs you · 2 working".
   readonly property string agentsSummary: Agents.countsText(root.agentRows)
   function focusAgent(row) {

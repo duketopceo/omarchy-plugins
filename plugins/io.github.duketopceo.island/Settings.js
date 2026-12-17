@@ -13,7 +13,7 @@ var DEFAULTS = {
   dictation: true, media: true, webArt: true, charging: true, hud: true,
   screenRecording: true, privacy: true, dnd: true, bluetooth: true, alerts: true,
   calendar: true, reminders: true, weather: true, agents: true, messages: true, dayflow: true, shots: true,
-  live: true, shelf: true, sansFont: true,
+  live: true, shelf: true, steps: true, sansFont: true,
   // Opt-in (R18): the Island takes notifications only after the owner turns this on
   // AND disables omarchy.notifications through Omarchy (Notifs.ownership).
   notifications: false

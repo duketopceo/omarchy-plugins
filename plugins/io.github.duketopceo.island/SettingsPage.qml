@@ -38,6 +38,7 @@ Item {
     { key: "weather", label: "Weather" },
     { key: "sansFont", label: "Sans font" },
     { key: "agents", label: "Agents" },
+    { key: "steps", label: "Steps" },
     { key: "messages", label: "Messages" },
     { key: "dayflow", label: "Dayflow" },
     { key: "shots", label: "Shots" },

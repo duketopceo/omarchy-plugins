@@ -53,7 +53,7 @@ def session(home: Path, pid: int, **fields) -> None:
     (d / f"{pid}.json").write_text(json.dumps(body))
 
 
-def run(tmp_path: Path, tools=None):
+def run(tmp_path: Path, tools=None, args=(), rt=None):
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     root = tmp_path / "root"
@@ -63,7 +63,9 @@ def run(tmp_path: Path, tools=None):
     for name, body in (tools or {}).items():
         fake(bindir, name, body)
     env = {"HOME": str(home), "PATH": str(bindir)}
-    r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root)], check=False, env=env,
+    if rt is not None:
+        env["XDG_RUNTIME_DIR"] = str(rt)
+    r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args], check=False, env=env,
                        capture_output=True, text=True, timeout=30)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout)
@@ -141,6 +143,86 @@ def test_junk_session_file_skipped(tmp_path):
     assert out["claude"] is True and out["sessions"] == []
 
 
+# ---- step feed (KTD7) ----
+STEPS = [{"verb": "Edits", "target": "Island.qml"}, {"verb": "Runs", "target": "pytest"}]
+
+
+def step_file(rt: Path, sid: str, body=None, mode=0o600) -> Path:
+    d = rt / "island/claude"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / f"{sid}.json"
+    p.write_text(json.dumps(body if body is not None else
+                            {"sessionId": sid, "state": "working", "updated": 1, "steps": STEPS}))
+    p.chmod(mode)
+    return p
+
+
+def live_claude(tmp_path: Path, pid=700, sid="secret-id", **fields):
+    proc(tmp_path / "root", pid, 1)
+    session(tmp_path / "home", pid, sessionId=sid, status="busy", **fields)
+
+
+def test_steps_join_on_session_id_and_the_id_never_leaves(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    step_file(rt, "secret-id")
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
+    assert out["sessions"][0]["steps"] == STEPS
+    assert "secret-id" not in json.dumps(out)
+
+
+def test_step_file_without_a_live_row_is_ignored(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    step_file(rt, "other-session")
+    session(tmp_path / "home", 701, sessionId="dead-one")  # dead pid: no /proc entry
+    step_file(rt, "dead-one")
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
+    assert [x["id"] for x in out["sessions"]] == ["claude:700"]
+    assert "steps" not in out["sessions"][0]
+    assert "other-session" not in json.dumps(out) and "dead-one" not in json.dumps(out)
+
+
+def test_no_step_file_leaves_the_row_unchanged(tmp_path):
+    live_claude(tmp_path)
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=tmp_path / "rt")
+    assert out["sessions"][0] == {"source": "claude", "id": "claude:700", "app": "claude", "name": "wisp",
+                                  "where": "wisp", "status": "busy", "terminal": "", "address": ""}
+
+
+def test_no_steps_flag_reads_nothing(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    step_file(rt, "secret-id")
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, args=["--no-steps"], rt=rt)
+    assert "steps" not in out["sessions"][0]
+
+
+def test_step_file_passes_only_known_fields_at_most_four(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    noisy = {"sessionId": "secret-id", "prompt": "do the secret thing", "steps": [
+        {"verb": "Runs", "target": f"p{i}", "output": "file contents", "extra": 1} for i in range(6)
+    ] + ["junk", {"verb": 1, "target": "x"}]}
+    step_file(rt, "secret-id", noisy)
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
+    assert out["sessions"][0]["steps"] == [{"verb": "Runs", "target": f"p{i}"} for i in range(4)]
+    blob = json.dumps(out)
+    assert "secret thing" not in blob and "file contents" not in blob
+
+
+def test_step_file_that_is_a_symlink_is_skipped(tmp_path):
+    rt = tmp_path / "rt"
+    live_claude(tmp_path)
+    real = tmp_path / "elsewhere.json"
+    real.write_text(json.dumps({"steps": STEPS}))
+    d = rt / "island/claude"
+    d.mkdir(parents=True)
+    (d / "secret-id.json").symlink_to(real)
+    out = run(tmp_path, {"hyprctl": "echo '[]'"}, rt=rt)
+    assert "steps" not in out["sessions"][0]
+
+
 # ---- Agents.js ----
 def js(expr: str):
     if NODE is None:
@@ -197,6 +279,15 @@ def test_attention_waits_for_baseline_and_reports_real_transitions():
     assert js("A.attentionStep({a:'working'}, [{id:'a',status:'unknown'}]).completed") == 0
     assert js("A.rows({sessions:[{id:'codex:1',app:'codex',status:'unknown'}]})[0].statusLabel") == "status unknown"
     assert js("A.rows({sessions:[{id:'codex:1',app:'codex',status:'unknown'}]})[0].status") == "unknown"
+
+
+def test_rows_carry_steps_unless_the_setting_is_off():
+    data = {"sessions": [{**s("claude", "claude:1", "busy"), "steps": STEPS}]}
+    assert js(f"A.rows({json.dumps(data)})[0].steps") == STEPS
+    assert js(f"A.rows({json.dumps(data)}, {{steps: false}})[0].steps") == []
+    assert js(f"A.rows({json.dumps(data)}, {{steps: true}})[0].steps") == STEPS
+    assert js(f"A.rows({json.dumps({'sessions': [s('claude', 'c', 'busy')]})})[0].steps") == []
+    assert js("A.rows({sessions:[{id:'c',steps:'junk'}]})[0].steps") == []
 
 
 def test_focus_commands_claude_window():

@@ -161,7 +161,7 @@ def test_save_merge_keeps_unknown_keys_and_skips_noop_write():
                                     "dictation": True, "media": True, "webArt": True, "charging": True, "hud": True,
                                     "screenRecording": True, "privacy": True, "dnd": True,
                                     "bluetooth": True, "alerts": True, "calendar": True, "reminders": True, "weather": True,
-                                    "agents": True, "messages": True, "dayflow": True, "shots": True, "live": True, "shelf": True, "sansFont": True, "notifications": False,
+                                    "agents": True, "messages": True, "dayflow": True, "shots": True, "live": True, "shelf": True, "steps": True, "sansFont": True, "notifications": False,
                                     "custom": [1]}]})
     out = run(
         f"(()=>{{const S=require({json.dumps(str(PLUGIN / 'Settings.js'))});"
