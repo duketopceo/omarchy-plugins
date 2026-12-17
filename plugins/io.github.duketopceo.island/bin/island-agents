@@ -146,6 +146,32 @@ def claude_sessions(root: Path, by_pid: dict[int, str]) -> list[dict]:
     return out
 
 
+def codex_sessions(root: Path, by_pid: dict[int, str], herdr_window: str) -> list[dict]:
+    """Only expose Codex processes whose window can be identified reliably."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    try:
+        entries = list((root / "proc").iterdir())
+    except OSError:
+        return out
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text().strip() != "codex":
+                continue
+        except OSError:
+            continue
+        pid = int(entry.name)
+        address = window_for(root, pid, by_pid)
+        if not address or address == herdr_window or address in seen:
+            continue
+        seen.add(address)
+        out.append({"source": "codex", "id": f"codex:{pid}", "app": "codex", "name": "Codex",
+                    "where": "", "status": "unknown", "terminal": "", "address": address})
+    return out
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/")
@@ -154,14 +180,15 @@ def main() -> int:
     has_herdr = which("herdr-app") is not None
     has_claude = (Path.home() / ".claude/sessions").is_dir()
     sessions: list[dict] = []
-    if has_herdr or has_claude:
-        cl = clients()
-        by_pid = {c["pid"]: _s(c.get("address")) for c in cl if isinstance(c.get("pid"), int)}
-        herdr_win = next((_s(c.get("address")) for c in cl if c.get("class") == "herdr-app"), "")
-        if has_herdr:
-            sessions += herdr_sessions(herdr_win)
-        if has_claude:
-            sessions += claude_sessions(root, by_pid)
+    cl = clients()
+    by_pid = {c["pid"]: _s(c.get("address")) for c in cl if isinstance(c.get("pid"), int)}
+    herdr_win = next((_s(c.get("address")) for c in cl if c.get("class") == "herdr-app"), "")
+    if has_herdr:
+        sessions += herdr_sessions(herdr_win)
+    if has_claude:
+        sessions += claude_sessions(root, by_pid)
+    if cl:
+        sessions += codex_sessions(root, by_pid, herdr_win)
     sessions.sort(key=lambda x: STATUS_RANK.get(x["status"].lower(), 3))  # stable: source order within a rank
     out = {"ok": True, "herdr": has_herdr, "claude": has_claude, "sessions": sessions[:MAX_SESSIONS]}
     sys.stdout.write(json.dumps(out) + "\n")

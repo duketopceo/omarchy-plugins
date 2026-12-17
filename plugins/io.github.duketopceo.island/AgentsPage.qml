@@ -234,11 +234,11 @@ Item {
               Txt {
                 width: parent.width
                 kind: "caption"
-                text: cell.row ? (cell.row.host !== "" && cell.row.host !== cell.row.title ? cell.row.host : cell.row.app) : ""
+                text: cell.row ? (cell.row.statusLabel === "status unknown" ? "Status unknown" : (cell.row.host !== "" && cell.row.host !== cell.row.title ? cell.row.host : cell.row.app)) : ""
               }
             }
             Mark {
-              visible: !cell.isMore
+              visible: !cell.isMore && cell.status !== "unknown"
               status: cell.status
               shown: page.visible
               anchors.right: parent.right

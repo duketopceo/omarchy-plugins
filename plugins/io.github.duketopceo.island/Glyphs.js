@@ -28,6 +28,7 @@ var GLYPHS = {
   vpn: cp(0xF0582),       // nf-md-vpn
   fan: cp(0xF0210),       // nf-md-fan
   message: cp(0xF0369),   // nf-md-message_text
+  bell: cp(0xF009A),      // nf-md-bell
   clock: cp(0xF0150),     // nf-md-clock_outline
   camera: cp(0xF0100),    // nf-md-camera
   settings: cp(0xF0493),  // nf-md-cog
@@ -48,7 +49,7 @@ var GLYPHS = {
 }
 
 // The icon a page shows in the More launcher.
-var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", settings: "settings", omacontrol: "tune" }
+var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", settings: "settings", omacontrol: "tune", notifications: "bell" }
 // A glyph by name; the open-in-new glyph for an unknown name.
 function glyph(name) { return GLYPHS[name] || GLYPHS.open }
 function pageGlyph(id) { return GLYPHS[PAGE_GLYPH[id]] || GLYPHS.open }

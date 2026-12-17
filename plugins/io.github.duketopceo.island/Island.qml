@@ -14,6 +14,7 @@ import "Pages.js" as Pages
 import "More.js" as More
 import "Omacontrol.js" as Omacontrol
 import "Agents.js" as Agents
+import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
 
@@ -307,16 +308,33 @@ Item {
     onTriggered: { systemStatus.refresh(); root.refreshMore() }
   }
 
-  // Agents: herdr and Claude Code sessions; at load (detection), on open, and
-  // every 3 s while an Agents page is open.
+  // Poll more slowly in the background to surface waiting agents without a
+  // continuous process; the open Agents page refreshes more frequently.
+  property var attentionPrevious: null
+  property int attentionNeeds: 0
   PollSource {
     id: agentsSrc
     command: ["/usr/bin/python3", root.helperDir + "/island-agents"]
-    active: root.settings.agents === true && root.pageOpen("agents")
-    interval: 3000
+    active: root.settings.agents === true
+    interval: root.pageOpen("agents") ? 3000 : 15000
     Component.onCompleted: root.refreshAgents()
+    onUpdated: {
+      // A result landing after the agents setting went off raises nothing.
+      if (root.settings.agents !== true || !data || data.ok !== true) { root.attentionNeeds = 0; return }
+      var next = Agents.attentionStep(root.attentionPrevious, data.sessions)
+      root.attentionPrevious = next.previous
+      root.attentionNeeds = next.needs
+      if (next.completed > 0)
+        root.pushAlert({kind: "agent", title: "Agent finished", detail: next.completed + (next.completed === 1 ? " turn completed" : " turns completed"), glyph: Glyphs.glyph("check")})
+    }
   }
   function refreshAgents() { if (root.settings.agents === true) agentsSrc.refresh() }
+  PollSource {
+    id: transferSrc
+    command: ["/usr/bin/python3", root.helperDir + "/island-transfers"]
+    active: true
+    interval: 10000
+  }
   readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data) : []
   // Home's one-line agent summary, e.g. "1 needs you · 2 working".
   readonly property string agentsSummary: Agents.countsText(root.agentRows)
@@ -389,6 +407,24 @@ Item {
     return "ok"
   }
 
+  property bool notificationCenterManifest: false
+  // Watched and re-read on open: a plugin rescan can remove it while Island stays loaded.
+  FileView {
+    id: notificationCenterFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/plugins/jankeesvw.notification-center/manifest.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.notificationCenterManifest = true
+    onLoadFailed: root.notificationCenterManifest = false
+  }
+  readonly property bool notificationCenterAvailable: More.notificationCenterAvailable(root.shellText, root.notificationCenterManifest)
+  function openNotificationCenter() {
+    if (!root.notificationCenterAvailable) return
+    root.close()
+    Quickshell.execDetached(More.notificationCenterArgv())
+  }
+
   // Messages: Blip's own state file, counts only (More.js).
   property string blipText: ""
   FileView {
@@ -425,7 +461,7 @@ Item {
 
   readonly property var pageAvail: ({
     music: root.settings.media === true && root.mediaActivity !== null,
-    agents: root.settings.agents === true && agentsSrc.data !== null && (agentsSrc.data.herdr === true || agentsSrc.data.claude === true),
+    agents: root.settings.agents === true && agentsSrc.data !== null && (agentsSrc.data.herdr === true || agentsSrc.data.claude === true || root.agentRows.length > 0),
     messages: root.settings.messages === true && root.messages.ok,
     dayflow: root.dayflow !== null,
     shots: root.shots !== null
@@ -439,6 +475,7 @@ Item {
   onOpenedChanged: {
     if (!root.opened) return
     homeStatus.refresh()
+    notificationCenterFile.reload()
     root.refreshMore()
     root.refreshAgents()
   }
@@ -450,7 +487,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity]
+                                     calendar.activity, root.settings.agents === true && root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
