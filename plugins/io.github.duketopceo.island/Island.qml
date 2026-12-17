@@ -319,7 +319,8 @@ Item {
     interval: root.pageOpen("agents") ? 3000 : 15000
     Component.onCompleted: root.refreshAgents()
     onUpdated: {
-      if (!data || data.ok !== true) { root.attentionNeeds = 0; return }
+      // A result landing after the agents setting went off raises nothing.
+      if (root.settings.agents !== true || !data || data.ok !== true) { root.attentionNeeds = 0; return }
       var next = Agents.attentionStep(root.attentionPrevious, data.sessions)
       root.attentionPrevious = next.previous
       root.attentionNeeds = next.needs
@@ -407,9 +408,13 @@ Item {
   }
 
   property bool notificationCenterManifest: false
+  // Watched and re-read on open: a plugin rescan can remove it while Island stays loaded.
   FileView {
+    id: notificationCenterFile
     path: Quickshell.env("HOME") + "/.config/omarchy/plugins/jankeesvw.notification-center/manifest.json"
     printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
     onLoaded: root.notificationCenterManifest = true
     onLoadFailed: root.notificationCenterManifest = false
   }
@@ -470,6 +475,7 @@ Item {
   onOpenedChanged: {
     if (!root.opened) return
     homeStatus.refresh()
+    notificationCenterFile.reload()
     root.refreshMore()
     root.refreshAgents()
   }
@@ -481,7 +487,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
+                                     calendar.activity, root.settings.agents === true && root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data))
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
