@@ -86,12 +86,15 @@ Scope {
   }
 
   // ---- notifications from senders ----
-  function actionable(n) {
+  // The sender's "default" action (first 16 looked at), or null.
+  function defaultAction(n) {
     var list = n.actions || []
     for (var i = 0; i < Math.min(list.length, 16); i++)
-      if (String(list[i].identifier) === "default") return true
-    return false
+      if (String(list[i].identifier) === "default") return list[i]
+    return null
   }
+
+  function actionable(n) { return src.defaultAction(n) !== null }
 
   function ingest(n) {
     var r = Notifs.receive(src.model, { id: n.id, appName: n.appName, summary: n.summary, body: n.body,
@@ -167,14 +170,11 @@ Scope {
   function invoke(id) {
     var known = src.refs[id]
     if (!known) return false
-    var list = known.n.actions || []
-    for (var i = 0; i < Math.min(list.length, 16); i++) {
-      if (String(list[i].identifier) !== "default") continue
-      try { list[i].invoke() } catch (e) { return false }
-      src.dismiss(id)
-      return true
-    }
-    return false
+    var action = src.defaultAction(known.n)
+    if (!action) return false
+    try { action.invoke() } catch (e) { return false }
+    src.dismiss(id)
+    return true
   }
 
   // ---- storage ----

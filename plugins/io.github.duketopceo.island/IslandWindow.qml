@@ -203,6 +203,16 @@ PanelWindow {
   mask: Region { item: hotZone }
 
   // ---- event plumbing ----
+  // A compact click on the pill or bubble showing `activity`. A notification
+  // banner opens the Inbox page; a refused click (fullscreen) must not leave
+  // the next open on Inbox.
+  function clickOpening(activity) {
+    var inbox = !!activity && activity.id === "notification"
+    if (inbox) win.page = "inbox"
+    win.send("click")
+    if (inbox && !win.cardShown) win.page = "home"
+  }
+
   function send(event) {
     var r = Hover.step(win.model, event, win.island ? win.island.settings : null)
     win.model = r.model
@@ -453,14 +463,7 @@ PanelWindow {
         // Card handles its own clicks.
         TapHandler {
           enabled: !win.cardShown
-          onTapped: {
-            // A notification banner on top opens the Inbox page.
-            var inbox = win.layout.top && win.layout.top.id === "notification"
-            if (inbox) win.page = "inbox"
-            win.send("click")
-            // A refused click (fullscreen) must not leave the next open on Inbox.
-            if (inbox && !win.cardShown) win.page = "home"
-          }
+          onTapped: win.clickOpening(win.layout.top)
         }
       }
 
@@ -479,10 +482,7 @@ PanelWindow {
         onClicked: {
           // Seed the held order so the card opens with this activity on top.
           if (win.layout.second) win.hold.ids = [String(win.layout.second.id)]
-          var inbox = win.layout.second && win.layout.second.id === "notification"
-          if (inbox) win.page = "inbox"
-          win.send("click")
-          if (inbox && !win.cardShown) win.page = "home"
+          win.clickOpening(win.layout.second)
         }
       }
     }

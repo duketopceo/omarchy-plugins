@@ -35,9 +35,10 @@ Scope {
       src.now = Date.now()
       src.recompute()
       var wait = Reminder.nextPollMs(poll.data, src.now)
-      if (src.enabled && wait > 0) after.interval = wait
-      if (src.enabled && wait > 0) after.restart()
-      else after.stop()
+      if (src.enabled && wait > 0) {
+        after.interval = wait
+        after.restart()
+      } else after.stop()
     }
   }
 

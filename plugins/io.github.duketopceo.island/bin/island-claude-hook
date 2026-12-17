@@ -34,7 +34,6 @@ import json
 import os
 import re
 import secrets
-import shutil
 import signal
 import socket
 import struct
@@ -54,7 +53,7 @@ SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 PROGRAM = re.compile(r"^[A-Za-z0-9._+-]{1,32}$")
 HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
 ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-WRAPPERS = ("sudo", "env", "time", "nohup")
+WRAPPERS = ("env", "time", "nohup")  # sudo is handled apart: its options take arguments
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 UNGATED = ("AskUserQuestion", "ExitPlanMode")
 FILE_KEYS = ("file_path", "notebook_path", "path")
@@ -218,13 +217,13 @@ def program_of(command: str) -> str:
     i = 0
     while i < len(words):
         w = words[i]
-        if ASSIGN.match(w) or w in ("env", "time", "nohup"):
+        if ASSIGN.match(w) or w in WRAPPERS:
             i += 1
         elif w == "sudo":
             i += 1
             while i < len(words) and words[i].startswith("-"):
                 i += 2 if words[i] in SUDO_ARG_OPTS else 1
-        elif w.startswith("-") and i > 0 and words[i - 1] in ("env", "time", "nohup"):
+        elif w.startswith("-") and i > 0 and words[i - 1] in WRAPPERS:
             i += 1  # an option of a wrapper
         else:
             break
@@ -257,21 +256,25 @@ def step_of(tool: str, ti: dict) -> dict:
     return {"verb": "Uses a tool", "target": ""}
 
 
-def _old_steps(path: str) -> list[dict]:
+def _read_doc(path: str) -> tuple[bool, dict]:
+    """(file exists, its JSON object or {} when unreadable)."""
     try:
         with open(path, encoding="utf-8") as f:
-            steps = json.load(f).get("steps")
-    except (OSError, ValueError, AttributeError):
-        return []
+            doc = json.load(f)
+    except FileNotFoundError:
+        return False, {}
+    except (OSError, ValueError):
+        return True, {}
+    return True, doc if isinstance(doc, dict) else {}
+
+
+def _old_steps(doc: dict) -> list[dict]:
+    steps = doc.get("steps")
     out = []
     for s in steps if isinstance(steps, list) else []:
         if isinstance(s, dict) and isinstance(s.get("verb"), str) and isinstance(s.get("target"), str):
             out.append({"verb": _tidy(s["verb"]), "target": _tidy(s["target"])})
     return out[:MAX_STEPS]
-
-
-def _ensure_dir(path: str) -> None:
-    os.makedirs(path, mode=0o700, exist_ok=True)
 
 
 def event(data: dict | None) -> None:
@@ -294,21 +297,19 @@ def event(data: dict | None) -> None:
     states = {"SessionStart": "idle", "UserPromptSubmit": "working", "PreToolUse": "working", "Stop": "idle"}
     if kind not in states and kind != "SubagentStop":
         return
-    _ensure_dir(base)
-    _ensure_dir(d)
+    # Each level explicitly: makedirs applies mode only to the leaf.
+    os.makedirs(base, mode=0o700, exist_ok=True)
+    os.makedirs(d, mode=0o700, exist_ok=True)
     lock = os.open(d, os.O_RDONLY)
     try:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        steps = _old_steps(path)
+        exists, doc = _read_doc(path)
+        steps = _old_steps(doc)
         state = states.get(kind)
         if state is None:  # SubagentStop: keep the state, only refresh the stamp when a file exists
-            if not os.path.exists(path):
+            if not exists:
                 return
-            try:
-                with open(path, encoding="utf-8") as f:
-                    state = json.load(f).get("state")
-            except (OSError, ValueError, AttributeError):
-                state = "idle"
+            state = doc.get("state")
             state = state if state in ("idle", "working") else "idle"
         if kind == "PreToolUse":
             ti = data.get("tool_input")

@@ -232,7 +232,7 @@ Item {
     enabled: root.settings.permissions === true
     hidden: root.allHidden
   }
-  readonly property var permissionHead: permission.count > 0 ? Permission.head(permission.model) : null
+  readonly property var permissionHead: Permission.head(permission.model)
   readonly property string permissionPosition: Permission.position(permission.model)
   readonly property var permissionActivity: Permission.activity(permission.model, Glyphs.glyph("bell"))
 
@@ -693,12 +693,11 @@ Item {
   }
   // Any screen under real fullscreen: one of focus mode's automatic conditions.
   function refreshAnyFullscreen() {
-    var any = false
-    for (var i = 0; i < Quickshell.screens.length; i++) if (root.fullscreenOn(Quickshell.screens[i])) any = true
-    root.anyFullscreen = any
-    var all = true
-    for (var j = 0; j < Quickshell.screens.length; j++) if (!root.fullscreenOn(Quickshell.screens[j])) all = false
-    root.allHidden = all
+    // allHidden is true with no screens at all, like an empty "every".
+    var n = 0
+    for (var i = 0; i < Quickshell.screens.length; i++) if (root.fullscreenOn(Quickshell.screens[i])) n++
+    root.anyFullscreen = n > 0
+    root.allHidden = n === Quickshell.screens.length
   }
 
   // ---- one window per screen ----
