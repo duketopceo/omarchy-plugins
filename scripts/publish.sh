@@ -2,6 +2,10 @@
 # Push a plugin subdir to its own public repo via git subtree.
 # Usage: scripts/publish.sh [--allow-delete] <id|all>   e.g. scripts/publish.sh fan
 #
+# Listed standalones: add .github/workflows/ci.yml calling
+# duketopceo/omarchy-plugins/.github/workflows/standalone-plugin.yml on push/PR.
+# After publish, marketplace drift (umbrella CI) nudges when upstream HEAD != listing SHA.
+#
 # Before any push, a dry-run diff compares the split tree with the remote's
 # main: if the remote has files the split lacks (the push would delete them),
 # publishing refuses unless --allow-delete is given. Never force-pushes.
@@ -27,6 +31,7 @@ declare -A REPO=(
   [io.github.duketopceo.numbat]="git@github.com:duketopceo/omarchy-numbat.git"
   [io.github.duketopceo.pplx]="git@github.com:duketopceo/omarchy-pplx.git"
   [io.github.duketopceo.neo]="git@github.com:duketopceo/omarchy-neo.git"
+  [io.github.duketopceo.island]="git@github.com:duketopceo/omarchy-island.git"
 )
 
 # Dry-run diff: list files present on the remote ref but absent from the
