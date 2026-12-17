@@ -102,8 +102,11 @@ function _terminal(t) {
   return /^[A-Za-z0-9_.:\/@][A-Za-z0-9_.:\/@-]*$/.test(s) ? s : ""
 }
 
-// -> [{ key, source, app, title, where, status, statusLabel, terminal, address, focusable }]
-function rows(data) {
+// -> [{ key, source, app, title, where, status, statusLabel, terminal, address, focusable, steps }]
+// `steps` is the helper's raw step list (untrusted: Steps.lines() redacts it for
+// display); it is [] when opts.steps === false (the Steps setting is off).
+function rows(data, opts) {
+  var withSteps = !(opts && opts.steps === false)
   var list = data && Array.isArray(data.sessions) ? data.sessions : []
   var out = []
   for (var i = 0; i < list.length; i++) {
@@ -115,7 +118,8 @@ function rows(data) {
     out.push({
       key: String(x.id), source: String(x.source || ""), app: appName(x.app), appKey: appKey(x.app), host: hostOf(x.where), title: String(x.name || ""),
       where: String(x.where || ""), status: st, statusLabel: x.status === "unknown" ? "status unknown" : LABEL[st], terminal: terminal,
-      address: address, focusable: address !== "" || terminal !== "", idx: i
+      address: address, focusable: address !== "" || terminal !== "", idx: i,
+      steps: withSteps && Array.isArray(x.steps) ? x.steps : []
     })
   }
   out.sort(function (a, b) {

@@ -223,8 +223,8 @@
       "id": "island_claude_steps",
       "owner": "io.github.duketopceo.island",
       "purpose": "the latest four steps and idle or working state of each Claude Code session (for example Edits Island.qml, Runs pytest) for the Agents page",
-      "egress": "none; one file per session in $XDG_RUNTIME_DIR/island/claude/ (mode 0600, directory 0700), written by the island-claude-hook helper and read locally; only a file name, a URL host or a program name is kept, never prompt text, tool output, file contents or command arguments",
-      "retention": "tmpfs only: the newest four steps per session, removed on SessionEnd or when the session's process is gone, and everything is gone at logout",
+      "egress": "none; one file per session in $XDG_RUNTIME_DIR/island/claude/ (mode 0600, directory 0700), written by the island-claude-hook helper and read locally by island-agents, which joins each file to a live Claude session and shows only the verb and target, re-redacted by Steps.js; only a file name, a URL host or a program name is kept, never prompt text, tool output, file contents or command arguments",
+      "retention": "tmpfs only: the newest four steps per session, removed on SessionEnd (the Agents helper ignores, and never deletes, a file whose session has no live process) and everything is gone at logout",
       "pause": true,
       "delete": "delete the files in $XDG_RUNTIME_DIR/island/claude/, or disable the island-claude Claude Code plugin",
       "export": "not applicable"
