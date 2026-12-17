@@ -65,7 +65,8 @@ fill, scale 0.96), the pointing-hand cursor and a short hint ("Open in Music",
 A disabled control is dimmed with no hover, press or hint; a display-only row
 (`passive`) is neither. Text uses `Txt.qml` (heading, body, caption; `muted`
 dims one step), and empty pages use `EmptyNote.qml` (one centered muted line).
-The rules are in `Controls.js` and tested without Qt.
+The rules are in `Controls.js`, tested without Qt by the umbrella repo's
+`tests/test_island_controls.py` (this mirror carries no tests of its own).
 
 Blip: the pill shows a small accent dot beside the time while any unmuted chat
 has unread messages; Home shows "N unread" in its header (nothing at zero) and
