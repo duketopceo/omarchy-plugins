@@ -1,0 +1,108 @@
+// Pure permission-request logic for the Island (KTD5). ES5, no Qt types.
+//
+// WIRE PROTOCOL (for the hook helper, U3). Island serves a Unix stream socket
+// at $XDG_RUNTIME_DIR/island/permission.sock. One JSON object per line
+// (UTF-8, "\n" terminated), one connection per request:
+//
+//   client -> {"type":"hello"}
+//   island -> {"type":"hello","state":"ready"}    answer the prompt here
+//          or {"type":"hello","state":"hidden"}   fall through to the terminal
+//   client -> {"type":"request","id":"<8-64 chars of A-Za-z0-9_->","tool":"Bash",
+//              "command":"rm -rf build/","cwd":"/work/island"}
+//             Bash sends "command"; file tools send "path" instead.
+//   island -> {"type":"reply","id":"<same id>","behavior":"allow"|"deny"}
+//
+// A request is queued only while the window is not hidden. Island never
+// replies to a request it dropped (malformed, duplicate id, hidden, expired):
+// it just closes the connection. The helper must treat EOF, a bad line, a wrong
+// id or any behavior other than allow/deny as "no answer" and print nothing.
+// Island expires a request after TTL_MS; the helper's own deadline is shorter.
+
+var TTL_MS = 95000
+var CAP = 300
+var ID = /^[A-Za-z0-9_-]{8,64}$/
+
+function _json(text) {
+  try { return JSON.parse(String(text === undefined || text === null ? "" : text)) } catch (e) { return null }
+}
+function _obj(o) { return !!o && typeof o === "object" && !Array.isArray(o) }
+
+// Control characters (and bidi overrides, which can reorder text on screen)
+// become spaces; runs of spaces collapse. Then the text is capped.
+function clean(text) {
+  var s = String(text === undefined || text === null ? "" : text)
+  s = s.replace(/[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, " ")
+  s = s.replace(/ {2,}/g, " ").replace(/^ | $/g, "")
+  return s.length > CAP ? s.slice(0, CAP - 1) + "…" : s
+}
+
+function folderOf(cwd) {
+  var parts = String(cwd === undefined || cwd === null ? "" : cwd).split("/")
+  for (var i = parts.length - 1; i >= 0; i--) if (parts[i] !== "") return clean(parts[i])
+  return ""
+}
+
+// A request object -> a queue entry (without conn and expiry), or null.
+function normalize(o) {
+  if (!_obj(o) || o.type !== "request") return null
+  if (typeof o.id !== "string" || !ID.test(o.id)) return null
+  if (typeof o.tool !== "string") return null
+  var tool = clean(o.tool)
+  if (tool === "") return null
+  var what = typeof o.command === "string" ? o.command : typeof o.path === "string" ? o.path : ""
+  var summary = clean(what)
+  if (summary === "") return null
+  return { id: o.id, tool: tool, summary: summary, folder: folderOf(o.cwd) }
+}
+
+function initial() { return { queue: [] } }
+function count(model) { return model.queue.length }
+function head(model) { return model.queue.length > 0 ? model.queue[0] : null }
+
+function _line(o) { return JSON.stringify(o) }
+
+// One line from a connection. ctx: { conn, hidden, now }.
+// Returns { model, reply, close }; reply is a JSON line without its newline
+// ("" for none); close asks the source to drop the connection.
+function handleLine(model, line, ctx) {
+  var o = _json(line)
+  if (_obj(o) && o.type === "hello")
+    return { model: model, reply: _line({ type: "hello", state: ctx.hidden ? "hidden" : "ready" }), close: false }
+  var e = ctx.hidden ? null : normalize(o)
+  if (e) for (var i = 0; i < model.queue.length; i++) if (model.queue[i].id === e.id) e = null
+  if (!e) return { model: model, reply: "", close: true }
+  e.conn = ctx.conn
+  e.expires = ctx.now + TTL_MS
+  return { model: { queue: model.queue.concat([e]) }, reply: "", close: false }
+}
+
+// The owner's answer. Only the queue head can be answered, and only with
+// allow or deny. Returns { model, ok, conn, line }.
+function respond(model, id, behavior) {
+  var h = head(model)
+  var no = { model: model, ok: false, conn: "", line: "" }
+  if (!h || h.id !== id || (behavior !== "allow" && behavior !== "deny")) return no
+  return { model: { queue: model.queue.slice(1) }, ok: true, conn: h.conn,
+           line: _line({ type: "reply", id: id, behavior: behavior }) }
+}
+
+// The peer went away: its request leaves the queue.
+function dropConn(model, conn) {
+  var q = model.queue.filter(function (e) { return e.conn !== conn })
+  return q.length === model.queue.length ? model : { queue: q }
+}
+
+// Drops requests past their expiry. conns lists the connections to close.
+function prune(model, now) {
+  var keep = [], conns = []
+  for (var i = 0; i < model.queue.length; i++) {
+    var e = model.queue[i]
+    if (e.expires <= now) conns.push(e.conn); else keep.push(e)
+  }
+  return conns.length === 0 ? { model: model, conns: [] } : { model: { queue: keep }, conns: conns }
+}
+
+if (typeof module !== "undefined") module.exports = {
+  TTL_MS: TTL_MS, clean: clean, folderOf: folderOf, normalize: normalize, initial: initial, count: count, head: head,
+  handleLine: handleLine, respond: respond, dropConn: dropConn, prune: prune
+}

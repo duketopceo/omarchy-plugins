@@ -168,6 +168,16 @@
       "pause": true,
       "delete": "nothing to delete; turning the shots setting off hides the page",
       "export": "not applicable"
+    },
+    {
+      "id": "island_permission",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "Claude Code permission requests (tool, command or file path, project folder name) shown for an Allow or Deny click",
+      "egress": "none; a local Unix socket at $XDG_RUNTIME_DIR/island/permission.sock in a 0700 directory; the answer goes back only to the connection that asked",
+      "retention": "in memory only; a request leaves the queue when it is answered, its connection closes, 95 s pass, or the shell restarts; the socket file is removed with the runtime directory at logout",
+      "pause": true,
+      "delete": "nothing to delete; turning the permissions setting off closes the socket and drops every request",
+      "export": "not applicable"
     }
   ]
 }
