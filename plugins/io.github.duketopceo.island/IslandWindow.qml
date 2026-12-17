@@ -453,7 +453,14 @@ PanelWindow {
         // Card handles its own clicks.
         TapHandler {
           enabled: !win.cardShown
-          onTapped: win.send("click")
+          onTapped: {
+            // A notification banner on top opens the Inbox page.
+            var inbox = win.layout.top && win.layout.top.id === "notification"
+            if (inbox) win.page = "inbox"
+            win.send("click")
+            // A refused click (fullscreen) must not leave the next open on Inbox.
+            if (inbox && !win.cardShown) win.page = "home"
+          }
         }
       }
 
@@ -472,7 +479,10 @@ PanelWindow {
         onClicked: {
           // Seed the held order so the card opens with this activity on top.
           if (win.layout.second) win.hold.ids = [String(win.layout.second.id)]
+          var inbox = win.layout.second && win.layout.second.id === "notification"
+          if (inbox) win.page = "inbox"
           win.send("click")
+          if (inbox && !win.cardShown) win.page = "home"
         }
       }
     }

@@ -10,6 +10,7 @@ import "Timer.js" as IslandTimer
 import "Hud.js" as Hud
 import "Alert.js" as Alert
 import "Dnd.js" as Dnd
+import "Notifs.js" as Notifs
 import "Pages.js" as Pages
 import "More.js" as More
 import "Omacontrol.js" as Omacontrol
@@ -162,12 +163,58 @@ Item {
   readonly property bool micInUse: privacy.micInUse
   readonly property bool cameraInUse: privacy.cameraInUse
 
-  readonly property bool dndAvailable: root.settings.dnd === true && Dnd.available(root.shellText)
+  // ---- opt-in notification inbox (KTD9) ----
+  // The Island only READS whether Omarchy's notification service is disabled
+  // (shell.json); it never enables or disables it. The server loads only when
+  // the inbox setting is on AND Omarchy's service is off (Notifs.ownership).
+  readonly property bool omarchyNotificationsOff: !Dnd.available(root.shellText)
+  readonly property var notifOwnership: Notifs.ownership(root.settings.notifications === true, root.omarchyNotificationsOff)
+  readonly property bool notifOwned: root.notifOwnership.gateOpen
+  // Focus turns on by itself during screen recording and under real fullscreen.
+  property bool anyFullscreen: false
+  NotifServer {
+    id: notifs
+    gate: root.notifOwned
+    autoFocus: screenrec.model.recording === true || root.anyFullscreen
+    bannerMs: Alert.ALERT_MS
+    helperDir: root.helperDir
+  }
+  readonly property var notifRows: root.notifOwned ? notifs.rows : []
+  readonly property int notifHeld: root.notifOwned ? notifs.heldCount : 0
+  readonly property bool notifFocus: root.notifOwned && notifs.focusOn
+  function notifDismiss(id) { notifs.dismiss(id) }
+  function notifClear() { notifs.clearAll() }
+  function notifInvoke(id) { notifs.invoke(id) }
+  // The manual focus switch (the Inbox header, the pill's DND control, IPC).
+  function toggleFocus() { root.setFocus(!notifs.quiet) }
+  function setFocus(on) {
+    if (!root.notifOwned) return "off"
+    notifs.setQuiet(on)
+    root.pushAlert(Alert.dnd(notifs.quiet))
+    return "ok"
+  }
+  function inboxAction(action) {
+    if (!root.notifOwned) return "off"
+    var a = String(action || "")
+    if (a === "" || a === "open") { root.openPage("inbox"); return "ok" }
+    if (a === "clear") { notifs.clearAll(); return "ok" }
+    return "unknown"
+  }
+  function quietAction(mode) {
+    var m = String(mode || "")
+    if (m !== "on" && m !== "off" && m !== "toggle") return "unknown"
+    return root.setFocus(m === "toggle" ? !notifs.quiet : m === "on")
+  }
+
+  readonly property bool dndAvailable: root.settings.dnd === true && (Dnd.available(root.shellText) || root.notifOwned)
   DndSource {
     id: dnd
     enabled: root.dndAvailable
-    canToggle: root.tools["omarchy-toggle-notification-silencing"] === true
+    islandOwns: root.notifOwned
+    islandQuiet: notifs.quiet
+    canToggle: root.notifOwned || root.tools["omarchy-toggle-notification-silencing"] === true
     onToggled: function(edge) { root.pushAlert(Alert.dnd(edge === "on")) }
+    onIslandToggle: root.toggleFocus()
   }
   readonly property bool dndOn: dnd.on
   function toggleDnd() { dnd.toggle() }
@@ -444,7 +491,7 @@ Item {
     onLoaded: root.notificationCenterManifest = true
     onLoadFailed: root.notificationCenterManifest = false
   }
-  readonly property bool notificationCenterAvailable: More.notificationCenterAvailable(root.shellText, root.notificationCenterManifest)
+  readonly property bool notificationCenterAvailable: More.notificationCenterAvailable(root.shellText, root.notificationCenterManifest, root.notifOwned)
   function openNotificationCenter() {
     if (!root.notificationCenterAvailable) return
     root.close()
@@ -491,13 +538,15 @@ Item {
     messages: root.settings.messages === true && root.messages.ok,
     dayflow: root.dayflow !== null,
     shots: root.shots !== null,
-    shelf: root.settings.shelf === true
+    shelf: root.settings.shelf === true,
+    inbox: root.notifOwned
   })
   readonly property var pageLive: ({
     messages: root.messages.live,
     shots: More.shotsLive(root.shotsModel),
     dayflow: More.dayflowLive(root.dayflow),
-    shelf: shelf.live
+    shelf: shelf.live,
+    inbox: notifs.live
   })
 
   onOpenedChanged: {
@@ -510,12 +559,13 @@ Item {
   onOpenPagesChanged: {
     if (root.pageOpen("home")) root.refreshWeather()
     if (root.pageOpen("shots")) root.markShotsSeen()
+    if (root.pageOpen("inbox")) notifs.markRead()
   }
 
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, reminder.activity, shelf.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
+                                     calendar.activity, reminder.activity, shelf.activity, notifs.banner, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
@@ -612,7 +662,13 @@ Item {
   Timer {
     id: hyprSettle
     interval: 250
-    onTriggered: root.hyprRevision++
+    onTriggered: { root.hyprRevision++; root.refreshAnyFullscreen() }
+  }
+  // Any screen under real fullscreen: one of focus mode's automatic conditions.
+  function refreshAnyFullscreen() {
+    var any = false
+    for (var i = 0; i < Quickshell.screens.length; i++) if (root.fullscreenOn(Quickshell.screens[i])) any = true
+    root.anyFullscreen = any
   }
 
   // ---- one window per screen ----
@@ -708,7 +764,7 @@ Item {
     var activities = root.activitiesJson()
     var indicators = { mic: root.micInUse, camera: root.cameraInUse, dnd: root.dndOn,
                        dndAvailable: root.dndAvailable, recording: screenrec.model.recording === true,
-                       micMuted: root.micMuted }
+                       micMuted: root.micMuted, notifications: root.notifOwnership.state }
     for (var i = 0; i < list.length; i++) {
       var s = list[i].snapshot()
       s.activities = activities
@@ -737,5 +793,11 @@ Item {
     function timer(spec: string): string { return root.startTimer(spec) }
     // Shows a sample alert: charging, timer, bluetooth, dnd or mic.
     function preview(kind: string): string { return root.previewAlert(kind) }
+    // The notification inbox, while the Island owns notifications: `inbox open`
+    // (also with no argument) or `inbox clear`; "off" when it does not own them.
+    function inbox(action: string): string { return root.inboxAction(action) }
+    // Focus mode: `quiet on`, `quiet off` or `quiet toggle`; "off" when the Island
+    // does not own notifications. (`focus` already focuses the card.)
+    function quiet(mode: string): string { return root.quietAction(mode) }
   }
 }

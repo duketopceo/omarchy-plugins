@@ -10,8 +10,10 @@
 
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-function notificationCenterAvailable(shellText, manifestExists) {
-  if (manifestExists !== true) return false
+// The Omarchy notification centre reads Omarchy's own history, so it is hidden
+// while the Island owns notifications (`islandOwns`, optional).
+function notificationCenterAvailable(shellText, manifestExists, islandOwns) {
+  if (manifestExists !== true || islandOwns === true) return false
   var config
   try { config = JSON.parse(String(shellText || "")) } catch (e) { return false }
   var disabled = config && Array.isArray(config.disabledPlugins) ? config.disabledPlugins : []

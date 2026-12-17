@@ -1,22 +1,23 @@
 // The expanded card's pages: which chips show, what More lists, and page ids.
 // ES5, no Qt types; node tests load it with require().
 //
-// avail = { music, agents, shots, messages, dayflow, shelf }: the page's backend is
+// avail = { music, agents, shots, messages, dayflow, shelf, inbox }: the page's backend is
 //   detected and its setting is on. Home, System, More and Settings always exist.
-// live  = { shots, messages, dayflow, shelf }: the page has something live now
+// live  = { shots, messages, dayflow, shelf, inbox }: the page has something live now
 //   (an unseen screenshot, an unread message, Dayflow recording or paused,
-//   files on the shelf).
+//   files on the shelf, unread notifications). Inbox is available only while the
+//   Island owns notifications (Notifs.ownership).
 
-var PAGE_IDS = ["home", "music", "agents", "system", "more", "shots", "messages", "dayflow", "shelf", "settings"]
+var PAGE_IDS = ["home", "music", "agents", "system", "more", "shots", "messages", "dayflow", "shelf", "inbox", "settings"]
 var LABELS = {
   home: "Home", music: "Music", agents: "Agents", system: "System", more: "More",
-  shots: "Shots", messages: "Messages", dayflow: "Dayflow", shelf: "Shelf", settings: "Settings"
+  shots: "Shots", messages: "Messages", dayflow: "Dayflow", shelf: "Shelf", inbox: "Inbox", settings: "Settings"
 }
 var BASE = ["home", "music", "agents", "system"]
 var ALWAYS = { home: true, system: true, more: true, settings: true }
 // Fixed order on the More page, and the order live pages are promoted in.
-var MORE_ORDER = ["shots", "messages", "dayflow", "shelf"]
-var PROMOTE_ORDER = ["messages", "shots", "dayflow", "shelf"]
+var MORE_ORDER = ["shots", "messages", "dayflow", "shelf", "inbox"]
+var PROMOTE_ORDER = ["messages", "inbox", "shots", "dayflow", "shelf"]
 var MAX_CHIPS = 6
 
 function exists(id, avail) {

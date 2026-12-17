@@ -54,6 +54,7 @@ Item {
       case "messages": return messagesPage
       case "dayflow": return dayflowPage
       case "shelf": return shelfPage
+      case "inbox": return inboxPage
       case "settings": return settingsPage
       default: return null
     }
@@ -208,6 +209,15 @@ Item {
     ShelfPage {
       id: shelfPage
       visible: card.page === "shelf"
+      width: parent.width
+      height: parent.height
+      island: card.island
+      maxRows: card.maxRows
+    }
+
+    InboxPage {
+      id: inboxPage
+      visible: card.page === "inbox"
       width: parent.width
       height: parent.height
       island: card.island

@@ -198,3 +198,9 @@ def test_shot_file_accepts_only_plain_names():
     for bad in ("../x.png", "a/b.png", ".hidden.png", "", "a..b.png"):
         assert js(f"M.shotFile({json.dumps(bad)})") == ""
     assert js("M.shotFile(null)") == ""
+
+
+def test_notification_center_is_hidden_while_the_island_owns_notifications():
+    assert js("M.notificationCenterAvailable('{}', true, true)") is False
+    assert js("M.notificationCenterAvailable('{}', true, false)") is True
+    assert js("M.notificationCenterAvailable('{}', true)") is True

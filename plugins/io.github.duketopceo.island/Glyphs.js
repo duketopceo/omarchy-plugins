@@ -51,7 +51,7 @@ var GLYPHS = {
 }
 
 // The icon a page shows in the More launcher.
-var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", shelf: "folder", settings: "settings", omacontrol: "tune", notifications: "bell" }
+var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", shelf: "folder", inbox: "bell", settings: "settings", omacontrol: "tune", notifications: "bell" }
 // A glyph by name; the open-in-new glyph for an unknown name.
 function glyph(name) { return GLYPHS[name] || GLYPHS.open }
 function pageGlyph(id) { return GLYPHS[PAGE_GLYPH[id]] || GLYPHS.open }
