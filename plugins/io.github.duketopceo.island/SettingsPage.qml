@@ -45,7 +45,7 @@ Item {
     { key: "live", label: "Live" },
     { key: "shelf", label: "Shelf" },
     { key: "notifications", label: "Inbox" },
-    { key: "permissions", label: "Allow prompts" }
+    { key: "permissions", label: "Prompts" }
   ]
   // Who shows notifications now (Notifs.ownership): the state line and the
   // exact Omarchy command, as text only. The Island never runs it.
@@ -76,7 +76,7 @@ Item {
   function heightFor(n) { return settingsColumn.implicitHeight }
 
   // No heading: the More chip and list already name the page, and the
-  // fifteen toggles need the room.
+  // toggles need the room.
   Column {
     id: settingsColumn
     anchors.fill: parent
@@ -120,8 +120,8 @@ Item {
     }
 
     Grid {
-      columns: 4
-      columnSpacing: Commons.Style.spacing.huge * 2
+      columns: 6
+      columnSpacing: Commons.Style.spacing.huge
       rowSpacing: Commons.Style.spacing.sm
 
       Repeater {
@@ -129,9 +129,10 @@ Item {
 
         Toggle {
           required property var modelData
-          width: (page.width - Commons.Style.spacing.huge * 6) / 4
-          // Sixteen toggles in four columns: shorter than the Ui default so
-          // the page and the Omacontrol row fit the card without scrolling.
+          width: (page.width - Commons.Style.spacing.huge * 5) / 6
+          // Twenty-two toggles in six columns keep the four rows the page was
+          // sized for: shorter than the Ui default so the page and the
+          // Omacontrol row fit the card without scrolling. Labels stay short.
           height: Commons.Style.spacing.controlHeight + Commons.Style.spacing.lg
           label: modelData.label
           titleSize: Commons.Style.font.bodySmall

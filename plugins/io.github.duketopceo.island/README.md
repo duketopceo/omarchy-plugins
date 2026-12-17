@@ -10,7 +10,11 @@ step-aside, settings). P2 adds the live activities below. 0.3.0 brings it
 close to Apple's Dynamic Island (see Presentation). 0.4.0 splits the card into
 pages (see Pages). 0.4.1 polishes every surface (see Controls) and puts Blip in the Island. 0.4.3 adds Omarchy's agent marks (looked up at run time) for Claude and Antigravity, a thumbnail grid for Shots, and contact names for one-on-one chats from Blip's stored group names. 0.4.2 redraws Agents,
 System, Dayflow, More and Messages as tiles, rings and badges in a proportional sans face
-(`sansFont`).
+(`sansFont`). 0.5.0 adds the activity layer (two-slot pill) and agent
+shortcuts. 0.6.0 answers Claude Code permission prompts from the card, shows
+each Claude session's latest steps, counts down `omarchy-reminder`, keeps a
+file shelf, offers an opt-in notification inbox, and lets your scripts post
+display-only live activities (see Claude Code hooks and Scripting).
 
 ## Pages
 
@@ -114,15 +118,20 @@ the top.
 
 | Activity | Source | Card controls | Priority |
 |---|---|---|---|
+| Claude permission prompt (opt-in) | `bin/island-claude-hook` over `permission.sock` (see Claude Code hooks) | tool, command or path, folder, Deny and Allow; never opens the card by itself | 95 |
 | Dictation | the local `wordink` CLI | Stop (transcribes and pastes, like the shortcut) | 90 |
 | Screen recording | Omarchy's recorder (`omarchy screenrecord`) | elapsed time, Stop (`omarchy-capture-screenrecording --stop-recording`) | 88 |
+| Notification banner (opt-in inbox) | the Island's own notification server, only while you have turned `omarchy.notifications` off | app, title; click opens Inbox | 85 |
 | Volume and brightness (opt-in) | PipeWire default sink, internal backlight | level bar, about 1.6 s | 80 |
+| Agent needs you | `bin/island-agents` | count of sessions waiting; opens Agents | 70 |
 | Timer | the Island's own | pause or resume, +1 min, cancel | 70 |
 | Reminder | `omarchy-reminder show --json` (polled every 60 s and when the card opens; read-only) | countdown to the next pending reminder (`4:59` under 10 min, `12m`, `1h 5m`), label and fire time on the card; no controls | 60 |
+| Omarchy update, downloads | `bin/island-transfers` | progress | 55, 50 |
 | Media | MPRIS | art, title and artist, scrub, previous, play or pause, next | 50 |
 | Calendar | `bin/island-calendar` (see below) | next event title and time, Join for a meeting link | 40 |
 | Charging | `/sys/class/power_supply` | percent and time to full, about 6 s | 30 |
 | Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the ear or bubble | 20 |
+| File shelf | files dropped on the pill | "N on shelf"; card only | 10 |
 | Your scripts | `bin/island-live` (see Scripting) | text and a card line; display only | 20-45, always below Island's own attention activities |
 
 - Media stays for 10 minutes after a player pauses. The pill shows the album
