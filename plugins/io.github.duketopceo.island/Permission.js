@@ -102,7 +102,36 @@ function prune(model, now) {
   return conns.length === 0 ? { model: model, conns: [] } : { model: { queue: keep }, conns: conns }
 }
 
+// ---- the pill activity and the card's click guard (U4) ----
+
+var PRIORITY = 95
+// A click is ignored this long after the displayed request first renders or changes,
+// so a click aimed at the previous request or at the page underneath cannot answer this one.
+var GUARD_MS = 400
+
+// The one "permission" activity for Activity.layout(): "Allow?" with a count above one.
+// It never opens the card; the owner opens it with the normal hover.
+function activity(model, glyph) {
+  var n = count(model), h = head(model)
+  return {
+    id: "permission", active: n > 0, priority: PRIORITY,
+    text: n > 1 ? "Allow? " + n : "Allow?",
+    glyph: glyph === undefined ? "" : glyph,
+    card: h ? "Claude wants to use " + h.tool + (n > 1 ? " (" + n + " waiting)" : "") : ""
+  }
+}
+
+function position(model) { return model.queue.length > 0 ? "1 of " + model.queue.length : "" }
+
+function guardInitial() { return { id: "", since: 0 } }
+// The displayed request id at `now`; the guard restarts only when the id changes.
+function guardSeen(g, id, now) { return g.id === id ? g : { id: id, since: now } }
+// A click may answer `id` only if it is the displayed request and the guard window has passed.
+function clickOk(g, id, now) { return id !== "" && g.id === id && now - g.since >= GUARD_MS }
+
 if (typeof module !== "undefined") module.exports = {
+  PRIORITY: PRIORITY, GUARD_MS: GUARD_MS, activity: activity, position: position,
+  guardInitial: guardInitial, guardSeen: guardSeen, clickOk: clickOk,
   TTL_MS: TTL_MS, clean: clean, folderOf: folderOf, normalize: normalize, initial: initial, count: count, head: head,
   handleLine: handleLine, respond: respond, dropConn: dropConn, prune: prune
 }

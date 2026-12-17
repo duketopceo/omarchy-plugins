@@ -52,8 +52,7 @@ are fixed when the card opens or the page changes, never while it is open.
   sources read once per open (Blip's file is watched).
 - An agent session's click runs `herdr-app do agent.focus --terminal <id>` for
   herdr sessions, then `hyprctl dispatch 'hl.dsp.focus({ window = "address:0x..." })'`.
-  Claude Code background sessions have no window and no action. Approving or
-  denying an agent's request is not here yet (it needs a hook socket).
+  Claude Code background sessions have no window and no action.
 
 ## Controls
 
@@ -290,6 +289,14 @@ How a permission prompt behaves:
 - `AskUserQuestion` and plan approval (`ExitPlanMode`) always go to the
   terminal. Only Bash, file tools and WebFetch prompts are offered to the
   Island; the answer is Allow once or Deny, never a saved rule.
+- With the setting on, a pending prompt shows "Allow?" in the pill (with a
+  count above one) at the top priority, but never opens the card by itself.
+  Open the card with the usual hover: it shows the tool, the command or path,
+  the session folder, "1 of N", then Deny and Allow, over the current page.
+  Clicks are ignored for 0.4 s after a request first shows or changes. Only
+  the oldest request can be answered. A prompt you answer in the terminal
+  disappears from the card. With several screens, the Island treats prompts as
+  hidden (and the terminal answers) only when every screen is under fullscreen.
 - Steps (`Edits Island.qml`, `Runs pytest`) are kept in
   `$XDG_RUNTIME_DIR/island/claude/` (tmpfs). A shell command shows only its
   program name; prompts, tool output and file contents are never stored.
@@ -322,6 +329,7 @@ Island writes nothing else there.
 | `dayflow` | true | true/false | show the Dayflow page |
 | `shots` | true | true/false | show the Shots page |
 | `live` | true | true/false | show live activities posted by your scripts (off stops the poll) |
+| `permissions` | false | true/false | answer Claude Code permission prompts from the card (needs the `island-claude` plugin above; off closes the socket and every prompt stays in the terminal) |
 | `sansFont` | true | true/false | draw the card and pill in Adwaita Sans (falls back to the shell font when it is not installed); off keeps the shell's monospace face |
 
 The Settings page in the card edits all of these.

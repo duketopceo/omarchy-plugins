@@ -43,7 +43,8 @@ Item {
     { key: "shots", label: "Shots" },
     { key: "live", label: "Live" },
     { key: "shelf", label: "Shelf" },
-    { key: "notifications", label: "Inbox" }
+    { key: "notifications", label: "Inbox" },
+    { key: "permissions", label: "Allow prompts" }
   ]
   // Who shows notifications now (Notifs.ownership): the state line and the
   // exact Omarchy command, as text only. The Island never runs it.
@@ -133,7 +134,7 @@ Item {
           height: Commons.Style.spacing.controlHeight + Commons.Style.spacing.lg
           label: modelData.label
           titleSize: Commons.Style.font.bodySmall
-          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : modelData.key !== "notifications"
+          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : modelData.key !== "notifications" && modelData.key !== "permissions"
           foreground: Commons.Color.popups.text
           onClicked: {
             var edit = {}

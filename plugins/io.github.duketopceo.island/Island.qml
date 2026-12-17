@@ -10,6 +10,7 @@ import "Timer.js" as IslandTimer
 import "Hud.js" as Hud
 import "Alert.js" as Alert
 import "Dnd.js" as Dnd
+import "Permission.js" as Permission
 import "Notifs.js" as Notifs
 import "Pages.js" as Pages
 import "More.js" as More
@@ -172,6 +173,8 @@ Item {
   readonly property bool notifOwned: root.notifOwnership.gateOpen
   // Focus turns on by itself during screen recording and under real fullscreen.
   property bool anyFullscreen: false
+  // Every screen's window is hidden by fullscreen (an Island with no screens counts as hidden).
+  property bool allHidden: false
   NotifServer {
     id: notifs
     gate: root.notifOwned
@@ -218,6 +221,20 @@ Item {
   }
   readonly property bool dndOn: dnd.on
   function toggleDnd() { dnd.toggle() }
+
+  // ---- Claude Code permission prompts (KTD5, U4) ----
+  // Off until the owner turns the setting on. `hidden` is true only when NO Island
+  // window is visible (every screen under real fullscreen): with several screens
+  // the prompt can still be seen and answered on any screen whose window shows,
+  // and the hook helper falls through to the terminal otherwise.
+  PermissionSource {
+    id: permission
+    enabled: root.settings.permissions === true
+    hidden: root.allHidden
+  }
+  readonly property var permissionHead: permission.count > 0 ? Permission.head(permission.model) : null
+  readonly property string permissionPosition: Permission.position(permission.model)
+  readonly property var permissionActivity: Permission.activity(permission.model, Glyphs.glyph("bell"))
 
   // ---- file shelf (KTD12): files dropped on the pill, in memory only ----
   ShelfSource {
@@ -571,7 +588,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, reminder.activity, shelf.activity, notifs.banner, root.settings.agents === true && root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
+                                     calendar.activity, reminder.activity, shelf.activity, notifs.banner, root.permissionActivity, root.settings.agents === true && root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
@@ -599,6 +616,9 @@ Item {
       if (action === "add") { root.timerUpdate(IslandTimer.add(root.timerModel, 60000, now)); return "ok" }
       if (action === "cancel") { root.timerUpdate(IslandTimer.cancel(root.timerModel)); return "ok" }
     }
+    // The request id is the action and the behavior the value. IPC's act() passes 0, so
+    // it can never answer a request; only the card's buttons reach this with a string.
+    if (id === "permission") return permission.respond(String(action), value) ? "ok" : "unknown"
     if (id === "calendar" && action === "join") { calendar.join(); return "ok" }
     if (id === "omacontrol") return root.openOmacontrol(action)
     return "unknown"
@@ -675,6 +695,9 @@ Item {
     var any = false
     for (var i = 0; i < Quickshell.screens.length; i++) if (root.fullscreenOn(Quickshell.screens[i])) any = true
     root.anyFullscreen = any
+    var all = true
+    for (var j = 0; j < Quickshell.screens.length; j++) if (!root.fullscreenOn(Quickshell.screens[j])) all = false
+    root.allHidden = all
   }
 
   // ---- one window per screen ----
@@ -793,6 +816,9 @@ Item {
     // card-only (a 0 here would silently rewind the track).
     function act(id: string, action: string): string {
       if (action === "seek") return "unknown"
+      // Permission prompts are answered only by a click on the card, never over IPC:
+      // any same-user process can call this target.
+      if (id === "permission") return "unknown"
       return root.act(id, action, 0)
     }
     // Starts the Island's timer: `timer 5m`, `timer 90s`, `timer 1h30m`.

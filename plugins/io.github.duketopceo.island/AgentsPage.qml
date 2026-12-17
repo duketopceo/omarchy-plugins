@@ -10,8 +10,8 @@ import "Glyphs.js" as Glyphs
 // its host, and one status mark: a solid urgent dot for needs-you, a pulsing
 // accent dot for working, a check for done, a dim dot for idle. Clicking a
 // tile with a window focuses its terminal through Hyprland (and herdr's own
-// terminal focus for herdr sessions). Approve/deny is not here: it needs a
-// hook socket (follow-up).
+// terminal focus for herdr sessions). Permission prompts are answered on the
+// card itself (PermissionView), not on this page.
 Item {
   id: page
 

@@ -244,6 +244,21 @@ Item {
     }
   }
 
+  // A pending Claude Code permission request, over the current page (U4). It
+  // never opens the card; it only shows once the owner has opened it.
+  PermissionView {
+    id: permissionView
+    x: pageArea.x
+    y: pageArea.y
+    width: pageArea.width
+    height: pageArea.height
+    z: 5
+    visible: card.island !== null && card.island.permissionHead !== null
+    request: card.island ? card.island.permissionHead : null
+    position: card.island ? card.island.permissionPosition : ""
+    onDecide: function(id, behavior) { if (card.island) card.island.act("permission", id, behavior) }
+  }
+
   Item {
     id: pageRow
     x: card.pad

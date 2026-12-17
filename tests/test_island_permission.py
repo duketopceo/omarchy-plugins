@@ -133,3 +133,100 @@ def test_expired_requests_are_pruned_with_their_connections():
     r = js("prune", m, 1000 + ttl)
     assert r["conns"] == ["c0"] and [e["id"] for e in r["model"]["queue"]] == ["bbbbbbbb"]
     assert js("prune", m, 1001 + ttl)["model"]["queue"] == []
+
+
+# ---- U4: the activity, the click guard and the wiring ----
+
+def test_activity_shape_for_one_pending_request():
+    a = js("activity", queue_of("aaaaaaaa"))
+    assert (a["id"], a["active"], a["priority"], a["text"]) == ("permission", True, 95, "Allow?")
+    assert "Bash" in a["card"]
+
+
+def test_activity_text_carries_the_count_for_three_pending():
+    a = js("activity", queue_of("aaaaaaaa", "bbbbbbbb", "cccccccc"))
+    assert a["priority"] == 95 and a["text"] == "Allow? 3"
+
+
+def test_no_pending_request_means_no_active_activity():
+    a = js("activity", js("initial"))
+    assert a["active"] is False
+
+
+def test_answering_the_last_request_removes_the_activity():
+    m = queue_of("aaaaaaaa")
+    after = js("respond", m, "aaaaaaaa", "deny")["model"]
+    assert js("activity", m)["active"] is True and js("activity", after)["active"] is False
+
+
+def test_position_label_is_one_of_n():
+    assert js("position", queue_of("aaaaaaaa", "bbbbbbbb", "cccccccc")) == "1 of 3"
+    assert js("position", queue_of("aaaaaaaa")) == "1 of 1"
+
+
+def test_click_is_refused_inside_the_guard_window_after_the_displayed_request_changes():
+    g = js("guardSeen", js("guardInitial"), "aaaaaaaa", 5000)
+    assert js("clickOk", g, "aaaaaaaa", 5100) is False          # 100 ms after first render
+    assert js("clickOk", g, "aaaaaaaa", 5399) is False
+    assert js("clickOk", g, "aaaaaaaa", 5400) is True           # 400 ms
+    g2 = js("guardSeen", g, "bbbbbbbb", 9000)                   # the displayed request changed
+    assert js("clickOk", g2, "bbbbbbbb", 9100) is False
+    assert js("clickOk", g2, "bbbbbbbb", 9400) is True
+
+
+def test_guard_does_not_restart_for_the_same_request_and_refuses_a_stale_id():
+    g = js("guardSeen", js("guardInitial"), "aaaaaaaa", 5000)
+    assert js("guardSeen", g, "aaaaaaaa", 5300) == g
+    assert js("clickOk", g, "bbbbbbbb", 9999) is False          # a click for an id that is not displayed
+    assert js("clickOk", js("guardInitial"), "aaaaaaaa", 9999) is False
+    assert js("clickOk", js("guardSeen", js("guardInitial"), "", 1), "", 9999) is False
+
+
+def test_a_click_routes_respond_only_for_the_head_id_and_only_after_the_guard():
+    # What the view does: clickOk gates, then respond(head id). A guarded click never reaches respond.
+    m = queue_of("aaaaaaaa", "bbbbbbbb")
+    g = js("guardSeen", js("guardInitial"), "aaaaaaaa", 1000)
+    early = js("clickOk", g, "aaaaaaaa", 1200)
+    assert early is False
+    assert js("respond", m, "aaaaaaaa", "allow")["ok"] is True
+    assert js("respond", m, "bbbbbbbb", "allow")["ok"] is False
+
+
+def test_pending_request_does_not_open_the_card_by_itself():
+    # The pill changes through the activity list only; nothing in the window sends an open event for it.
+    window = (PLUGIN / "IslandWindow.qml").read_text()
+    assert "permission" not in window.lower()
+    hover = PLUGIN / "Hover.js"
+    script = f"""
+    const H = require({json.dumps(str(hover))});
+    let m = H.initial(), open = false;
+    for (const ev of [{{type: "timer", hovered: false}}, "focus", {{type: "timer", hovered: false}}]) {{
+      const r = H.step(m, ev, {{}}); m = r.model; if (H.cardShown(m)) open = true;
+    }}
+    process.stdout.write(JSON.stringify({{open, state: m.state}}));
+    """
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=20, check=True).stdout)
+    assert out["open"] is False and out["state"] == "closed"
+
+
+def test_permission_activity_outranks_dictation_in_the_layout():
+    script = f"""
+    const P = require({json.dumps(str(MOD))});
+    const A = require({json.dumps(str(PLUGIN / "Activity.js"))});
+    const a = JSON.parse(require("fs").readFileSync(0, "utf8"));
+    const dict = {{id: "dictation", active: true, priority: 90, text: "Listening"}};
+    const L = A.layout([dict, P.activity(a.m)], [], false, 0);
+    process.stdout.write(JSON.stringify({{top: L.top.id, second: L.second && L.second.id}}));
+    """
+    out = subprocess.run(["node", "-e", script], input=json.dumps({"m": queue_of("aaaaaaaa")}),
+                         capture_output=True, text=True, timeout=20, check=True).stdout
+    assert json.loads(out) == {"top": "permission", "second": "dictation"}
+
+
+def test_ipc_act_refuses_permission_answers() -> None:
+    """Any same-user process can call the island IPC target; it must not answer prompts."""
+    qml = (PLUGIN / "Island.qml").read_text()
+    ipc = qml[qml.index("IpcHandler {"):]
+    act = ipc[ipc.index("function act(id: string, action: string)"):]
+    body = act[: act.index("\n    }\n")]
+    assert 'if (id === "permission") return "unknown"' in body

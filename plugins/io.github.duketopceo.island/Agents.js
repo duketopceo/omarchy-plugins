@@ -1,6 +1,6 @@
 // The Agents page: bin/island-agents output -> ordered rows, labels, and the
 // commands that focus a session's terminal. ES5, no Qt types; node tests load
-// it with require(). Approve/deny is not here (needs a hook socket).
+// it with require().
 
 var ORDER = { needs: 0, working: 1, done: 2, idle: 3, unknown: 4 }
 var LABEL = { needs: "needs you", done: "done", working: "working", idle: "idle" }
