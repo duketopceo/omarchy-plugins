@@ -1,0 +1,12 @@
+#!/bin/sh
+# Launcher for the Island Claude hook helper. Claude Code copies this plugin
+# directory into its own cache, so the real helper (bin/island-claude-hook in the
+# Island plugin) is found from the installed Island plugin, or from the source
+# tree when run in place. Missing helper: print nothing, exit 0, so Claude Code
+# shows its normal terminal prompt.
+here=$(dirname "$0")
+for helper in "$here/../../bin/island-claude-hook" \
+  "${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/io.github.duketopceo.island/bin/island-claude-hook"; do
+  if [ -x "$helper" ]; then exec "$helper" "$@"; fi
+done
+exit 0

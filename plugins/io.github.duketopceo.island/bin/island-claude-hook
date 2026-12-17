@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Island Claude Code hook helper (KTD3, KTD5, KTD6, KTD7).
+
+  island-claude-hook permission   PermissionRequest hook, blocking
+  island-claude-hook event        SessionStart/UserPromptSubmit/PreToolUse/Stop/
+                                  SubagentStop/SessionEnd hook, async
+
+permission: reads the hook JSON on stdin and asks the Island over
+$XDG_RUNTIME_DIR/island/permission.sock (wire protocol: top of Permission.js).
+The socket peer must be the quickshell binary (SO_PEERCRED + /proc/<pid>/exe),
+or nothing is sent. It prints a decision only for a valid "allow" or "deny"
+reply on the same connection within the deadline (90 s). Every other path
+(no socket, wrong peer, hidden Island, AskUserQuestion, ExitPlanMode, malformed
+input, closed socket, garbage, deadline, any error) prints nothing, so Claude
+Code shows its normal terminal prompt. The helper never decides "allow" itself
+and never emits updatedInput or updatedPermissions.
+
+event: keeps $XDG_RUNTIME_DIR/island/claude/<session_id>.json (0600, in a 0700
+directory): {"sessionId","state","updated","steps":[{"verb","target"}]}, newest
+step first, at most four. Only an already-redacted verb and target are stored:
+file basename, URL host, the program name of a shell command. Prompt text, tool
+output, file contents and command arguments are never written. This redaction
+mirrors Steps.js (KTD7); keep the two in step.
+
+Always exits 0. ISLAND_CLAUDE_HOOK_DEADLINE (seconds) can only shorten the permission wait
+(clamped to 90). The accepted peer executables are the fixed PEER_EXES paths;
+there is no environment override.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import struct
+import sys
+import time
+from urllib.parse import urlsplit
+
+WAIT_SECONDS = 90.0
+# The only executables accepted as the socket peer (real paths of whichever exist).
+PEER_EXES = ("/usr/bin/quickshell", "/usr/sbin/quickshell", "/usr/bin/qs", "/usr/sbin/qs")
+HELLO_SECONDS = 3.0
+CONNECT_SECONDS = 1.0
+MAX_LINE = 65536
+MAX_STEPS = 4
+MAX_SEND = 2000
+SAFE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+PROGRAM = re.compile(r"^[A-Za-z0-9._+-]{1,32}$")
+HOST = re.compile(r"^[A-Za-z0-9.-]{1,80}$")
+ASSIGN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+WRAPPERS = ("sudo", "env", "time", "nohup")
+CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+UNGATED = ("AskUserQuestion", "ExitPlanMode")
+FILE_KEYS = ("file_path", "notebook_path", "path")
+FILE_VERBS = {"Edit": "Edits", "MultiEdit": "Edits", "NotebookEdit": "Edits", "Write": "Writes", "Read": "Reads"}
+
+
+def _quit(*_args) -> None:
+    os._exit(0)
+
+
+def _s(v) -> str:
+    return v if isinstance(v, str) else ""
+
+
+def runtime() -> str:
+    return os.environ.get("XDG_RUNTIME_DIR", "")
+
+
+def parse_stdin() -> dict | None:
+    try:
+        data = json.loads(sys.stdin.read())
+    except (ValueError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+# ---- permission ----
+
+def expected_exes() -> set[str]:
+    return {os.path.realpath(p) for p in PEER_EXES if os.path.exists(p)}
+
+
+def peer_is_island(sock: socket.socket) -> bool:
+    try:
+        pid, uid, _gid = struct.unpack("3i", sock.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                                                              struct.calcsize("3i")))
+        if uid != os.getuid() or pid <= 0:
+            return False
+        exe = os.readlink(f"/proc/{pid}/exe")
+    except (OSError, struct.error):
+        return False
+    if exe.endswith(" (deleted)"):  # the package was upgraded under a running shell
+        exe = exe[: -len(" (deleted)")]
+    return os.path.realpath(exe) in expected_exes()
+
+
+class Wire:
+    def __init__(self, sock: socket.socket) -> None:
+        self.sock = sock
+        self.buf = b""
+
+    def send(self, obj: dict) -> None:
+        self.sock.sendall((json.dumps(obj) + "\n").encode())
+
+    def read(self, until: float):
+        """One JSON object from the next line, or None on EOF, timeout, or garbage."""
+        while b"\n" not in self.buf:
+            left = until - time.monotonic()
+            if left <= 0 or len(self.buf) > MAX_LINE:
+                return None
+            self.sock.settimeout(left)
+            try:
+                chunk = self.sock.recv(4096)
+            except OSError:
+                return None
+            if not chunk:
+                return None
+            self.buf += chunk
+        line, _, self.buf = self.buf.partition(b"\n")
+        try:
+            obj = json.loads(line.decode())
+        except (ValueError, UnicodeDecodeError):
+            return None
+        return obj if isinstance(obj, dict) else None
+
+
+def request_fields(data: dict) -> dict | None:
+    tool = _s(data.get("tool_name"))
+    if not tool or tool in UNGATED:
+        return None
+    ti = data.get("tool_input")
+    ti = ti if isinstance(ti, dict) else {}
+    req = {"tool": tool, "cwd": _s(data.get("cwd"))}
+    if tool == "Bash":
+        what = _s(ti.get("command"))
+        key = "command"
+    elif tool == "WebFetch":
+        what = _s(ti.get("url"))
+        key = "command"
+    else:
+        what = next((_s(ti.get(k)) for k in FILE_KEYS if _s(ti.get(k))), "")
+        key = "path"
+    if not what.strip():
+        return None  # nothing to show: leave it to the terminal
+    req[key] = what[:MAX_SEND]
+    return req
+
+
+def decision(behavior: str) -> dict:
+    d: dict = {"behavior": behavior}
+    if behavior == "deny":
+        d["message"] = "Denied from the Island"
+    return {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": d}}
+
+
+def wait_seconds() -> float:
+    """The permission wait: 90 s, or a shorter ISLAND_CLAUDE_HOOK_DEADLINE (never longer)."""
+    try:
+        wait = float(os.environ.get("ISLAND_CLAUDE_HOOK_DEADLINE", WAIT_SECONDS))
+    except ValueError:
+        return WAIT_SECONDS
+    return min(max(wait, 0.0), WAIT_SECONDS) if wait == wait else WAIT_SECONDS
+
+
+def permission(data: dict | None) -> None:
+    if data is None:
+        return
+    req = request_fields(data)
+    rt = runtime()
+    if req is None or not rt:
+        return
+    deadline = time.monotonic() + wait_seconds()
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        sock.settimeout(CONNECT_SECONDS)
+        sock.connect(os.path.join(rt, "island", "permission.sock"))
+        if not peer_is_island(sock):
+            return
+        wire = Wire(sock)
+        wire.send({"type": "hello"})
+        hello = wire.read(min(deadline, time.monotonic() + HELLO_SECONDS))
+        if not hello or hello.get("type") != "hello" or hello.get("state") != "ready":
+            return
+        rid = secrets.token_urlsafe(16)
+        wire.send({"type": "request", "id": rid, **req})
+        reply = wire.read(deadline)
+        if (reply and reply.get("type") == "reply" and reply.get("id") == rid
+                and reply.get("behavior") in ("allow", "deny")):
+            sys.stdout.write(json.dumps(decision(reply["behavior"])) + "\n")
+            sys.stdout.flush()
+    finally:
+        sock.close()
+
+
+# ---- event (KTD7 redaction; mirrors Steps.js) ----
+
+def _tidy(text: str, cap: int = 60) -> str:
+    return CONTROL.sub(" ", text).strip()[:cap]
+
+
+CD_PREFIX = re.compile(r"^\s*cd\s+\S+\s*(?:&&|;)\s*")
+SUDO_ARG_OPTS = ("-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U")
+
+
+def program_of(command: str) -> str:
+    prev = None
+    while prev != command:  # leading "cd dir &&" steps are not the program
+        prev = command
+        command = CD_PREFIX.sub("", command, count=1)
+    words = command.split()
+    i = 0
+    while i < len(words):
+        w = words[i]
+        if ASSIGN.match(w) or w in ("env", "time", "nohup"):
+            i += 1
+        elif w == "sudo":
+            i += 1
+            while i < len(words) and words[i].startswith("-"):
+                i += 2 if words[i] in SUDO_ARG_OPTS else 1
+        elif w.startswith("-") and i > 0 and words[i - 1] in ("env", "time", "nohup"):
+            i += 1  # an option of a wrapper
+        else:
+            break
+    if i >= len(words):
+        return "a command"
+    name = words[i].rsplit("/", 1)[-1]
+    return name if PROGRAM.match(name) and not name.startswith("-") else "a command"
+
+
+def step_of(tool: str, ti: dict) -> dict:
+    if tool in FILE_VERBS:
+        path = next((_s(ti.get(k)) for k in FILE_KEYS if _s(ti.get(k))), "")
+        return {"verb": FILE_VERBS[tool], "target": _tidy(path.rstrip("/").rsplit("/", 1)[-1])}
+    if tool == "Bash":
+        return {"verb": "Runs", "target": program_of(_s(ti.get("command")))}
+    if tool == "WebFetch":
+        try:
+            host = (urlsplit(_s(ti.get("url"))).hostname or "").lower()
+        except ValueError:
+            host = ""
+        return {"verb": "Fetches", "target": host if HOST.match(host) else ""}
+    if tool in ("Grep", "Glob"):
+        return {"verb": "Searches", "target": ""}
+    if tool == "WebSearch":
+        return {"verb": "Searches the web", "target": ""}
+    if tool in ("Task", "Agent"):
+        return {"verb": "Delegates", "target": ""}
+    if tool == "TodoWrite":
+        return {"verb": "Plans", "target": ""}
+    return {"verb": "Uses a tool", "target": ""}
+
+
+def _old_steps(path: str) -> list[dict]:
+    try:
+        with open(path, encoding="utf-8") as f:
+            steps = json.load(f).get("steps")
+    except (OSError, ValueError, AttributeError):
+        return []
+    out = []
+    for s in steps if isinstance(steps, list) else []:
+        if isinstance(s, dict) and isinstance(s.get("verb"), str) and isinstance(s.get("target"), str):
+            out.append({"verb": _tidy(s["verb"]), "target": _tidy(s["target"])})
+    return out[:MAX_STEPS]
+
+
+def _ensure_dir(path: str) -> None:
+    os.makedirs(path, mode=0o700, exist_ok=True)
+
+
+def event(data: dict | None) -> None:
+    rt = runtime()
+    if data is None or not rt:
+        return
+    sid = _s(data.get("session_id"))
+    kind = _s(data.get("hook_event_name"))
+    if not SAFE_ID.match(sid):
+        return
+    base = os.path.join(rt, "island")
+    d = os.path.join(base, "claude")
+    path = os.path.join(d, sid + ".json")
+    if kind == "SessionEnd":
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+        return
+    states = {"SessionStart": "idle", "UserPromptSubmit": "working", "PreToolUse": "working", "Stop": "idle"}
+    if kind not in states and kind != "SubagentStop":
+        return
+    _ensure_dir(base)
+    _ensure_dir(d)
+    lock = os.open(d, os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        steps = _old_steps(path)
+        state = states.get(kind)
+        if state is None:  # SubagentStop: keep the state, only refresh the stamp when a file exists
+            if not os.path.exists(path):
+                return
+            try:
+                with open(path, encoding="utf-8") as f:
+                    state = json.load(f).get("state")
+            except (OSError, ValueError, AttributeError):
+                state = "idle"
+            state = state if state in ("idle", "working") else "idle"
+        if kind == "PreToolUse":
+            ti = data.get("tool_input")
+            steps = ([step_of(_s(data.get("tool_name")), ti if isinstance(ti, dict) else {})] + steps)[:MAX_STEPS]
+        body = {"sessionId": sid, "state": state, "updated": int(time.time()), "steps": steps}
+        tmp = os.path.join(d, f".{sid}.tmp{os.getpid()}")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(json.dumps(body))
+            os.replace(tmp, path)
+        except OSError:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(lock)
+
+
+def main() -> int:
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    if mode not in ("permission", "event"):
+        return 0
+    signal.signal(signal.SIGALRM, _quit)
+    signal.alarm(int(wait_seconds()) + 8 if mode == "permission" else 4)
+    try:
+        data = parse_stdin()
+        (permission if mode == "permission" else event)(data)
+    except Exception:  # noqa: BLE001 - every failure falls through to the terminal prompt
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        code = main()
+    except BaseException:  # noqa: BLE001
+        code = 0
+    try:
+        sys.stdout.flush()
+    except OSError:
+        pass
+    os._exit(code)
