@@ -255,6 +255,45 @@ omarchy plugin remove io.github.duketopceo.island
 For development from the `omarchy-plugins` umbrella repository, use its
 `scripts/install.sh --link` installer instead.
 
+## Claude Code hooks
+
+The `claude/` directory is a Claude Code plugin (`island-claude`) that sends
+permission prompts and session steps to the Island through
+`bin/island-claude-hook`. It does not edit `~/.claude/settings.json`. Hooks:
+`PermissionRequest` (blocking, 120 s) and async `SessionStart`,
+`UserPromptSubmit`, `PreToolUse`, `Stop`, `SubagentStop`, `SessionEnd` (5 s).
+No `PostToolUse` hook runs.
+
+Install once, as the owner, from the installed plugin directory:
+
+```bash
+claude plugin marketplace add ~/.config/omarchy/plugins/io.github.duketopceo.island/claude
+claude plugin install island-claude@island-local
+```
+
+Remove:
+
+```bash
+claude plugin uninstall island-claude@island-local
+claude plugin marketplace remove island-local
+```
+
+How a permission prompt behaves:
+
+- The helper asks the Island on `$XDG_RUNTIME_DIR/island/permission.sock` and
+  first checks that the socket peer is the `quickshell` binary. If it is not,
+  nothing is sent.
+- It prints Allow or Deny only for an answer you clicked, within 90 s. In every
+  other case it prints nothing and Claude Code shows its normal terminal
+  prompt: Island not running, permissions off, window hidden (fullscreen), no
+  answer in time, a closed socket, malformed input, any error.
+- `AskUserQuestion` and plan approval (`ExitPlanMode`) always go to the
+  terminal. Only Bash, file tools and WebFetch prompts are offered to the
+  Island; the answer is Allow once or Deny, never a saved rule.
+- Steps (`Edits Island.qml`, `Runs pytest`) are kept in
+  `$XDG_RUNTIME_DIR/island/claude/` (tmpfs). A shell command shows only its
+  program name; prompts, tool output and file contents are never stored.
+
 ## Settings
 
 Settings live in this plugin's own entry in `shell.json` (`plugins[]`); the
