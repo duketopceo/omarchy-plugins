@@ -292,6 +292,18 @@ PanelWindow {
         win.motion = Intent.add(win.motion, point.position.x, point.position.y, Date.now())
     }
 
+    // File drops on the pill (KTD12). Accepts any drag over the hot zone and
+    // hands the file:// URLs to the shelf; it never touches the hover model,
+    // so a drop neither opens nor pins the card. Off with the shelf setting.
+    DropArea {
+      anchors.fill: parent
+      enabled: win.island && win.island.settings ? win.island.settings.shelf === true : false
+      onDropped: function(drop) {
+        drop.accept(Qt.CopyAction)
+        if (win.island) win.island.shelfDrop(drop.hasUrls ? drop.urls : [])
+      }
+    }
+
     // Window-sized and window-anchored: the visuals animate inside the
     // zone's input area without ever moving it.
     Item {

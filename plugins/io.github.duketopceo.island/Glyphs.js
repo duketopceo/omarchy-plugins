@@ -38,6 +38,8 @@ var GLYPHS = {
   balance: cp(0xF05D1),   // nf-md-scale_balance
   speed: cp(0xF04C5),     // nf-md-speedometer
   open: cp(0xF03CC),      // nf-md-open_in_new
+  folder: cp(0xF024B),    // nf-md-folder
+  copy: cp(0xF018F),      // nf-md-content_copy
   // Omacontrol shortcuts.
   bluetooth: cp(0xF00AF), // nf-md-bluetooth
   sound: cp(0xF057E),     // nf-md-volume_high
@@ -49,7 +51,7 @@ var GLYPHS = {
 }
 
 // The icon a page shows in the More launcher.
-var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", settings: "settings", omacontrol: "tune", notifications: "bell" }
+var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", shelf: "folder", settings: "settings", omacontrol: "tune", notifications: "bell" }
 // A glyph by name; the open-in-new glyph for an unknown name.
 function glyph(name) { return GLYPHS[name] || GLYPHS.open }
 function pageGlyph(id) { return GLYPHS[PAGE_GLYPH[id]] || GLYPHS.open }

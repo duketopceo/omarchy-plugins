@@ -41,7 +41,8 @@ Item {
     { key: "messages", label: "Messages" },
     { key: "dayflow", label: "Dayflow" },
     { key: "shots", label: "Shots" },
-    { key: "live", label: "Live" }
+    { key: "live", label: "Live" },
+    { key: "shelf", label: "Shelf" }
   ]
   // The HUD only shows once the owner has turned off Omarchy's own OSD.
   readonly property bool hudWaiting: island && island.settings && island.settings.hud === true && !island.hudEffective

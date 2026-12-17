@@ -172,6 +172,26 @@ Item {
   readonly property bool dndOn: dnd.on
   function toggleDnd() { dnd.toggle() }
 
+  // ---- file shelf (KTD12): files dropped on the pill, in memory only ----
+  ShelfSource {
+    id: shelf
+    enabled: root.settings.shelf === true
+  }
+  // A drop on the pill: `urls` is the dropped list (empty for a non-file drop).
+  // Pushes "Added to shelf" for any file, else "Files only"; "off" when the
+  // setting is off (the drop area is disabled then, so this is a guard).
+  function shelfDrop(urls) {
+    if (!shelf.enabled) return "off"
+    var r = shelf.drop(urls)
+    root.pushAlert(r.accepted > 0 ? Alert.shelfAdded() : Alert.filesOnly())
+    return r.accepted > 0 ? "ok" : "files-only"
+  }
+  readonly property var shelfRows: shelf.rows
+  function shelfOpen(path) { shelf.open(path) }
+  function shelfShow(path) { shelf.showInFolder(path) }
+  function shelfCopy(path) { shelf.copyPath(path) }
+  function shelfRemove(path) { shelf.remove(path) }
+
   // ---- transient alerts (KTD7) ----
   // At most one; each window shows it, gates it and times its end (KTD7).
   property var alertModel: Alert.initial()
@@ -470,12 +490,14 @@ Item {
     agents: root.settings.agents === true && agentsSrc.data !== null && (agentsSrc.data.herdr === true || agentsSrc.data.claude === true || root.agentRows.length > 0),
     messages: root.settings.messages === true && root.messages.ok,
     dayflow: root.dayflow !== null,
-    shots: root.shots !== null
+    shots: root.shots !== null,
+    shelf: root.settings.shelf === true
   })
   readonly property var pageLive: ({
     messages: root.messages.live,
     shots: More.shotsLive(root.shotsModel),
-    dayflow: More.dayflowLive(root.dayflow)
+    dayflow: More.dayflowLive(root.dayflow),
+    shelf: shelf.live
   })
 
   onOpenedChanged: {
@@ -493,7 +515,7 @@ Item {
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity, reminder.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
+                                     calendar.activity, reminder.activity, shelf.activity, root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()

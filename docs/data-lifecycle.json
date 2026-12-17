@@ -160,6 +160,16 @@
       "export": "not applicable"
     },
     {
+      "id": "island_shelf",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "file shelf: files dropped on the Island pill are listed on the Shelf page to open, show in folder, copy the path or remove",
+      "egress": "none; only references (absolute paths) are kept, nothing is copied or read, and the path is passed to xdg-open or wl-copy only when the owner clicks an action",
+      "retention": "in memory only, at most 30 items, each dropped after 1 hour or when the shell restarts; nothing written to disk",
+      "pause": true,
+      "delete": "remove an item from the Shelf page, turn the shelf setting off (empties it) or restart the shell",
+      "export": "not applicable"
+    },
+    {
       "id": "island_messages_counts",
       "owner": "io.github.duketopceo.island",
       "purpose": "unread message counts per chat on the Messages page",
