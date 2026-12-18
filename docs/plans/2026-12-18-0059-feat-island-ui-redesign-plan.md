@@ -24,8 +24,8 @@ execution: code
 - **Stop conditions:** stop and ask the owner if any of these happens:
   - The mockups in U1 are not approved.
   - A change would need edits under `/usr/share/omarchy/`, to another plugin, or to the bar.
-  - An existing logic test's expected output would have to change. New tests are fine.
-  - The shape renderer fails on the real shell in a way the KTD4 fallback does not cover.
+  - An existing logic test's expected output would have to change. New tests are fine, and so is adding the two new keys to the defaults dict in `tests/test_island_settings.py` (R21).
+  - The shape renderer fails on the real shell on a cutout screen (the KTD4 fallback covers capsule screens only).
 - **Execution profile:**
   - U1 runs first and is a gate.
   - Then U2, then U3 and U4.
@@ -82,9 +82,9 @@ The owner's live screenshot (2026-12-18) showed the clearest failure. On Home, t
   - resizing while open, such as a page change, has none
   - closing is faster than opening
   - content leaves before the body shrinks
-- R6. Content appears only once the body has settled, so it is never drawn clipped by a body still in motion.
+- R6. Content appears only once the body is near-settled, so it is never drawn clipped by a body still in motion. During a page change, the outgoing and incoming pages follow the shrink and grow sequence in KTD5, so no frame shows clipped text.
 - R7. A page switch animates together with its height change; nothing snaps.
-- R8. With reduce-motion on, every spring and looping animation becomes a short fade or nothing. This includes the equalizer, the agents pulse and the edge light.
+- R8. With reduce-motion on, every spring and looping animation becomes a short fade or nothing. This includes the equalizer, the agents pulse and the edge light. The equalizer and the agents pulse already stop at duration scale 0 (`Style.duration(...) > 0` gates); only the new springs and the edge light need work.
 
 **Home**
 - R9. Home leads with a hero: the single most important live item, in the same priority order the pill uses. With nothing live, Home shows a calm summary of time, next event and status instead of empty tiles.
@@ -102,14 +102,14 @@ The owner's live screenshot (2026-12-18) showed the clearest failure. On Home, t
 - R17. Settings groups its toggles into labelled sections. New settings add rows instead of shrinking the existing controls.
 
 **Theme, opt-ins and safety**
-- R18. All colour comes from Omarchy's `Color` tokens, and switching theme restyles Island without a restart. The pure-black surface on cutout screens stays as the single exception.
+- R18. All colour comes from Omarchy's `Color` tokens, and switching theme restyles Island without a restart. The two pure-black notch surfaces listed in Implementation Constraints stay the single exception.
 - R19. Background blur is off by default. It works only through a Hyprland layer rule that the owner adds, documented in the README. Island never writes Hyprland config.
 - R20. A 2px edge light along the body's bottom edge shows the top activity's state:
   - it breathes while agents work
   - it fills for progress
   - it sweeps once when an alert arrives
   It follows reduce-motion and has its own off switch.
-- R21. Behavior is unchanged: sources, pages, IPC, the permission flow, the priority order and existing settings keys all keep working, and every existing logic test passes unmodified.
+- R21. Behavior is unchanged: sources, pages, IPC, the permission flow, the priority order and existing settings keys all keep working, and every existing logic test passes unmodified. The one exception: the hard-coded defaults dict in `tests/test_island_settings.py` gains the two new keys (`edgeLight`, `glass`); every other assertion stays as it is.
 - R22. When nothing is live, Island runs no continuous animation or repaint.
 
 ### Success Criteria
@@ -121,7 +121,7 @@ The owner's live screenshot (2026-12-18) showed the clearest failure. On Home, t
 
 ### Scope Boundaries
 
-- No new features, data sources or pages. No change to what any page shows, apart from Home's composition (R9 to R11).
+- No new data sources or pages. The only new visible items are the opt-in edge light (R20) and background blur (R19). No change to what any page shows, apart from Home's composition (R9 to R11).
 - No change to the permission protocol, the hook, the socket or the trust checks.
 - No change to the logic modules' behavior. Visual QML and new pure modules carry the work.
 - No edits under `/usr/share/omarchy/`, to other plugins, or to the bar.
@@ -187,20 +187,22 @@ The owner's live screenshot (2026-12-18) showed the clearest failure. On Home, t
     - ears clamp when the body is tiny
     - the rim is drawn on the sides and bottom only
   - QML renders the segments in one `ShapePath` with `CurveRenderer`. The path rebuilds only when the geometry changes.
-  - Fallback: if `CurveRenderer` misrenders on the real shell, use a `Rectangle` with per-corner radii and no ears.
+  - Fallback, capsule screens only: if `CurveRenderer` misrenders on the real shell, use a `Rectangle` with per-corner radii. A capsule has no ears, so R3 still holds. On a cutout screen a renderer failure is a stop condition: the owner decides, because a body without ears breaks R3.
 - KTD5. **Single body with content slots and a settle gate.**
   - `IslandWindow.qml` keeps one body.
   - Pill, alert and card content are slots inside it.
   - Target geometry comes from the presentation state.
-  - Content opacity follows `Motion.settled`.
+  - Content reveal: content fades in over 120 ms once the body is within 1 px of its target and slower than 20 px/s (`Motion.nearSettled`). From open intent to readable content takes at most 450 ms; the U3 frame-by-frame check measures it.
+  - Interrupts: every spring retargets from its current value and velocity, never from rest. Re-hover during Leaving or Closing reverses to Opening. Close intent during Opening goes straight to Leaving. An alert that arrives while the card is open, and a click on an alert, keep today's behavior (R21). The state diagram and the `DESIGN.md` motion table show these edges.
   - Close is a two-step sequence: content fades out over 90 ms, then the body runs the close spring.
-  - A page change sets the new height target and crossfades the old and new pages together under the resize preset.
-  - The window size stays fixed at the card size plus slop. The open spring's overshoot must fit inside the slop, so `Tokens.js` derives the slop from that overshoot.
+  - A page change: when the new page is shorter, the old page fades out (snap preset) before the body runs the resize spring; when it is taller, the body grows first and the new page fades in at near-settle. Both pages keep a fixed layout height (the larger of the two) during the change, so nothing reflows per frame and no frame shows clipped text.
+  - The window size stays fixed at the card size plus a window margin. `Tokens.js` derives that margin as the largest ear size plus the open preset's overshoot plus the rim width. `Zone.js` `CARD_SLOP` stays unchanged as the input-mask slop.
 - KTD6. **Home composition is a pure function, `Home.js`.**
   - It takes the activity layout, unread count, agent counts, agenda, media and glance rows.
-  - It returns a hero, up to three cards, compact rows and quick actions.
-  - The hero is `Activity.layout().top`, so Home and the pill never disagree.
-  - Empty sources are never returned as cards.
+  - It returns a hero, up to three tiles, compact rows and quick actions. Each item carries an action: the page it opens (agents → Agents, unread → Inbox, media → Music, agenda → Dayflow when enabled, otherwise none). Home never approves or dismisses anything inline; the permission flow is unchanged (R21).
+  - The hero is the top of `Activity.layout(list, [], false, now)`: plain priority order, without the card's held slots, so a newly live higher-priority item (agent attention at 70 over media at 50) takes the hero. A hero change crossfades under the snap preset.
+  - Items that need the owner (agent attention, a pending permission) that are not the hero always take the first tile.
+  - Empty sources are never returned as tiles.
 - KTD7. **`Glyphs.js` becomes the only glyph table.**
   - The codepoints now held in `Dnd.js`, `Shelf.js`, `Notifs.js` and `More.js` move into it.
   - Those modules read them from `Glyphs.js` with values unchanged, so their tests still pass (R21).
@@ -208,13 +210,15 @@ The owner's live screenshot (2026-12-18) showed the clearest failure. On Home, t
   - Sections: Activities, Agents, Pages, Appearance.
   - A test checks that every toggle key appears exactly once.
   - `SettingsPage.qml` renders the sections in a `Flickable` inside the card height.
-- KTD9. **Glass mode is a translucency setting plus a documented rule.**
-  - A new `glass` setting, default off, lowers the body's surface alpha so a compositor blur can show through.
+- KTD9. **Background blur is a translucency setting plus a documented rule.** The settings key is `glass`; the prose calls it background blur.
+  - The `glass` setting, default off, lowers the capsule surface's alpha to 0.78 so a compositor blur can show through. That floor keeps body text readable over a bright wallpaper.
+  - It is ignored on cutout screens: the pure-black notch body stays opaque so it still fuses with the camera cutout.
+  - Its Settings row carries helper text saying it needs the layer rule from the README.
   - The README documents the Lua rule against the existing `omarchy-island` namespace.
   - Island never reads or writes Hyprland config.
 - KTD10. **Edge-light state is a pure mapping, `Edge.js`.**
-  - It maps the top activity to a mode (off, breathe, fill or sweep) and a progress value.
-  - A new `edgeLight` setting defaults on.
+  - Inputs: the top activity, the working-agent count and the previously seen alert id. Output: a mode (off, breathe, fill or sweep), a progress value and the alert id to remember.
+  - The `edgeLight` setting (added in U7) defaults on.
 - KTD11. **Ship as Island 0.7.0, stacked on 0.6.0 (PR #95), or on main once #95 merges.** This bumps the manifest and catalog version, and updates the README and review scorecard.
 
 ### High-Level Technical Design
@@ -258,18 +262,21 @@ flowchart TB
   Atoms --> Settings
 ```
 
-Body states. Each transition names its spring preset. Content becomes visible only in a settled state.
+Body states. Each transition names its spring preset. Content becomes visible only near settle; interrupts retarget from the current velocity.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Compact
   Compact --> Opening: hover intent / summon (open preset)
-  Opening --> Card: Motion.settled -> content fades in
-  Card --> Resizing: page change (resize preset, pages crossfade)
+  Opening --> Card: Motion.nearSettled -> content fades in 120 ms
+  Opening --> Leaving: close intent (retarget from current velocity)
+  Card --> Resizing: page change (shrink: old page out first; grow: body first)
   Resizing --> Card: settled
   Card --> Leaving: close intent
   Leaving --> Closing: content out 90 ms
   Closing --> Compact: close preset settled
+  Leaving --> Opening: re-hover (reverse)
+  Closing --> Opening: re-hover (reverse from current velocity)
   Compact --> Alert: alert arrives (open preset)
   Alert --> Compact: alert timeout (close preset)
 ```
@@ -294,13 +301,27 @@ sequenceDiagram
 - `FrameAnimation` runs only while it is enabled, so stopping it at rest satisfies R22.
 - A Hyprland compositor blur behind a translucent layer surface works with the `omarchy-island` namespace. This is unverified on this machine, and is checked live in U8.
 
+### Decisions taken in document review (2026-12-18)
+
+The owner delegated these calls ("decide", then "lfg"). Each can be redirected at the U1 mockup review.
+
+- Home hero uses plain priority order, not the card's held slots; items that need the owner take the first tile otherwise (KTD6).
+- Home items open a page; nothing is approved or dismissed inline (KTD6).
+- Content reveals at near-settle with a 120 ms fade, at most 450 ms from intent (KTD5).
+- Interrupted springs retarget from current velocity; re-hover reverses a close (KTD5).
+- Background blur applies to the capsule only, with a 0.78 alpha floor; cutout screens stay opaque (KTD9).
+- A renderer failure on a cutout screen stops for the owner instead of shipping a body without ears (KTD4).
+- Settings: fade-edge overflow cue, scroll resets on reopen (U7).
+- A 4.5:1 contrast floor for muted text, checked against installed Omarchy themes (U1, U2).
+- The alert two-line wrap was dropped as unrequested (U4).
+
 ### Risks & Dependencies
 
 | Risk or dependency | Decision |
 |---|---|
 | `CurveRenderer` misrenders or flickers on the real shell | U3 proves a static frame first. KTD4 falls back to a per-corner `Rectangle` without ears. |
 | A per-frame spring costs CPU at rest | `FrameAnimation` runs only while unsettled (KTD3). R22 is checked live in U8. |
-| Open overshoot pokes outside the fixed window and gets cut | `Tokens.js` derives window slop from the open preset's overshoot. A U2 test pins it. |
+| Ears or open overshoot poke outside the fixed window and get cut | `Tokens.js` derives the window margin from ear size plus overshoot plus rim. A U2 test pins it. |
 | PR #95 (0.6.0) and PR #93 (0.5.0) are not merged yet | This work branches from #95's head and rebases onto main after both merge (KTD11). |
 | Home's new composition surprises the owner | The U1 mockups show Home busy, playing and idle before any code. Home's hero reuses the pill's priority order (KTD6). |
 | Blur behind a translucent layer is unverified here | Glass is off by default (KTD9) and checked live in U8. Without the rule, glass only lowers alpha. |
@@ -328,8 +349,12 @@ sequenceDiagram
   1. Draw ASCII mockups at true proportions for:
      - compact (cutout and capsule screens), two-slot, media pill, alert
      - every page in `Pages.js` `PAGE_IDS`, the permission card, and Settings
-     - Home in three states: busy (agents and unread present), media playing, and nothing live
-  2. Add the spacing grid, the type-scale table (role → Omarchy font key → px), the tile-height grid, the radius rule and the motion table (preset → duration → bounce).
+     - Home in three states: busy (agents and unread present), media playing, and nothing live, with each item's tap action annotated
+     - each page's empty state and its source-unavailable state
+     - the edge light in each mode (breathe, fill, sweep), with its colour token, shown in compact only and drawn inside the rim
+     - Settings with its card height, a fade-edge overflow cue, wheel and drag scrolling, and scroll reset on reopen
+     - the interrupt edges of the body state machine
+  2. Add the spacing grid, the type-scale table (role → Omarchy font key → px), the tile-height grid, the radius rule, the motion table (preset → duration → bounce, plus the 120 ms reveal) and a contrast floor: 4.5:1 for body and caption roles against the body surface, and a 24 px minimum hit target.
   3. Mark the screenshot's empty-tile Home as the "before" state.
   4. The owner approves the document. Record the approval as a dated line in the document.
 - **Execution note:** Stop after this unit and wait for owner approval (Goal Capsule stop condition).
@@ -337,6 +362,7 @@ sequenceDiagram
   - Every id in `Pages.js` `PAGE_IDS` has a heading in `DESIGN.md`. A fake missing id makes the test fail.
   - The named surfaces each have a heading: compact, two-slot, media pill, alert, permission card, Home busy, Home idle, Settings.
   - The motion table names the four presets: open, resize, close and snap.
+  - Every `PAGE_IDS` heading has an empty-state subsection.
 - **Verification:** the coverage test passes, and the owner has approved the document.
 
 ### U2. Token and motion layer
@@ -350,7 +376,7 @@ sequenceDiagram
   - `tests/test_island_tokens.py` (new)
   - `tests/test_island_motion.py` (new)
 - **Approach:**
-  1. `Tokens.js` holds the values from `DESIGN.md`: the radius-for-height rule, inner radius = outer − margin, the tile grid, type roles naming Omarchy `Style.font` keys, the edge-light size and layout constants. Window slop is derived from the open preset's overshoot (KTD5).
+  1. On card pages the label and caption roles map to Omarchy's `body` size and differ by weight and colour, because R12 forbids smaller text there; the pill keeps the smaller keys. `Tokens.js` holds the values from `DESIGN.md`: the radius-for-height rule, inner radius = outer − margin, the tile grid, type roles naming Omarchy `Style.font` keys, the edge-light size and layout constants. The window margin is ear size plus open overshoot plus rim (KTD5).
   2. `Motion.js` provides preset definitions per KTD3, a step function taking a state, elapsed time and preset, a settled test, and a reduce-motion variant.
 - **Patterns to follow:** `Geom.js` and `Presentation.js` for ES5 module shape and `module.exports`. `tests/test_island_redesign.py` for the node `js()` helper.
 - **Test scenarios:**
@@ -361,7 +387,8 @@ sequenceDiagram
   - The reduce-motion variant reaches the target in at most 120 ms, or immediately when the duration scale is 0.
   - The radius for compact height 28 equals half the height. The card radius is larger than the compact radius. Inner radius is never below 0.
   - Every type role maps to a key that exists in Omarchy's `Style.font`, read from the installed `Style.qml` (skipped if absent).
-  - Window slop is at least the open preset's overshoot on the largest card dimension.
+  - The window margin is at least the largest ear size plus the open preset's overshoot plus the rim width.
+  - For each Omarchy theme under `/usr/share/omarchy/themes/` (read only), muted text against the body surface meets the 4.5:1 floor. The test skips when no themes are installed.
 - **Verification:** the new tests pass and the existing suite is unchanged.
 
 ### U3. One morphing body
@@ -424,7 +451,6 @@ sequenceDiagram
   2. Fills apply Omarchy's state alphas (`Style.normalFillAlpha`, `hoverFillAlpha`, `selectedFillAlpha`) to the theme ink instead of numeric `Qt.alpha` literals. `ActivityButton` becomes a rounded filled pill matching the chip shape, replacing today's square outlined boxes.
   3. Hover stays instant and press scales to 0.96.
   4. `HintBubble` fades in with the snap preset.
-  5. Alert title and detail may wrap to two lines.
 - **Patterns to follow:** `HoverButton.qml`'s existing press scale. Omarchy `Style.normalFillAlpha`, `hoverFillAlpha` and `selectedFillAlpha`, which follow the theme's style overrides.
 - **Test scenarios:**
   - Static check: the listed atom files contain no `Qt.alpha(` with a numeric literal alpha, and no literal `radius:` number.
@@ -448,22 +474,24 @@ sequenceDiagram
 - **Approach:**
   1. `Home.js` `compose` follows KTD6. Inputs are the activity layout result, unread count, agent counts by status, agenda items, media activity, glance rows and the time.
   2. Output order:
-     - the hero: the activity top, or the agents-needing-you or unread summary when no activity is live
-     - up to three cards, from sources that have content
+     - the hero: the top of plain priority order per KTD6, or the unread summary when nothing is live but unread exists
+     - up to three tiles, from sources that have content; owner-needed items first
      - compact rows
      - quick actions
   3. When nothing is live, the hero is the idle summary: time, next event if any, and battery.
-  4. `HomePage.qml` renders the hero large, then the cards on the tile grid, then the rows and actions.
+  4. `HomePage.qml` renders the hero large, then the tiles on the grid, then the rows and actions.
 - **Patterns to follow:**
   - `Activity.js` for ES5 shape and priority use.
   - `Agents.js` `countsText` for agent wording.
 - **Test scenarios:**
   - Busy (3 agents need input, 2 working, 8 unread, no media, no events) → the hero is agents needing input. Unread appears as a card or row. No media or agenda card is returned.
-  - A live activity at the top of `Activity.layout` (for example a timer) → the hero is that activity, and agents and unread follow as cards.
+  - A higher-priority live activity than agent attention → that activity is the hero, and agents-needing-you takes the first tile.
+  - Media is the hero, then agent attention becomes live → the hero becomes agent attention on the next compose (no held slot).
+  - Each returned item carries the action named in KTD6; unread opens Inbox, agents open Agents.
   - Media playing and one event in 2 h, nothing else → cards are media and agenda. The hero is the media activity.
-  - Nothing live, no unread, no agents, no events → the hero is the idle summary. Cards are empty, never "Nothing playing".
+  - Nothing live, no unread, no agents, no events → the hero is the idle summary. No tiles, never "Nothing playing".
   - Every input null or undefined → compose returns the idle summary without throwing.
-  - Never more than three cards. Order is stable for equal priority across calls.
+  - Never more than three tiles. Order is stable for equal priority across calls.
 - **Verification:**
   - Tests pass.
   - Pending owner verification: with today's live state (agents waiting, unread present), Home matches the approved "Home busy" mockup.
@@ -484,7 +512,6 @@ sequenceDiagram
   - `plugins/io.github.duketopceo.island/InboxPage.qml`
   - `plugins/io.github.duketopceo.island/DayflowPage.qml`
   - `plugins/io.github.duketopceo.island/PermissionView.qml`
-  - `plugins/io.github.duketopceo.island/Equalizer.qml`
   - `plugins/io.github.duketopceo.island/Glyphs.js`
   - `plugins/io.github.duketopceo.island/Dnd.js`
   - `plugins/io.github.duketopceo.island/Shelf.js`
@@ -495,14 +522,12 @@ sequenceDiagram
 - **Approach:**
   1. Replace each page-local `Style.space(N)` tile height with a `Tokens.js` grid step.
   2. Move the codepoints into `Glyphs.js` per KTD7. `More.js`'s arrows become glyph-table entries.
-  3. Wrap the equalizer's durations in `Style.duration()` so reduce-motion applies (R8).
   4. Change the permission card's look only. Its wording, buttons, wrap and behavior stay as they are.
 - **Patterns to follow:** U4 atoms. The existing `test_island_glyphs.py` glyph-existence checks.
 - **Test scenarios:**
   - Every glyph value used by `Dnd.js`, `Shelf.js`, `Notifs.js` and `More.js` equals its previous codepoint: existing module tests pass unmodified.
   - Static check: no page file contains the Unicode arrows `↑` or `↓`, or the text-as-icon labels moved into the glyph table.
   - Static check: no page file contains `Style.space(` with a literal tile height outside the `Tokens.js` grid values.
-  - Static check: `Equalizer.qml` animation durations go through `Style.duration(`.
   - `PermissionView.qml` keeps every behavior assertion in `test_island_permission.py`, all passing unchanged.
 - **Verification:**
   - Tests pass and QML parses.
@@ -517,18 +542,22 @@ sequenceDiagram
   - `plugins/io.github.duketopceo.island/SettingsGroups.js` (new)
   - `plugins/io.github.duketopceo.island/SettingsPage.qml`
   - `tests/test_island_settings_groups.py` (new)
+  - `plugins/io.github.duketopceo.island/Settings.js` (two new keys with defaults)
+  - `tests/test_island_settings.py` (add the two keys to the defaults dict, R21)
 - **Approach:**
   1. `SettingsGroups.js` lists the four sections per KTD8, each naming the existing toggle keys now inline in `SettingsPage.qml`:
      - Activities: dictation, media, charging, hud, screenRecording, privacy, dnd, bluetooth, calendar, reminders, alerts, weather, live
      - Agents: agents, steps, permissions
      - Pages: messages, dayflow, shots, shelf, notifications
-     - Appearance: sansFont, plus the new `edgeLight` and `glass` from U8
-  2. The page renders the sections in a `Flickable` with section headers, two-column rows and the existing delay fields.
+     - Appearance: sansFont, plus the new `edgeLight` (default true) and `glass` (default false), added to `Settings.js` defaults in this unit
+  2. The page renders the sections in a `Flickable` with section headers, two-column rows and the existing delay fields, sized and scrolled as the Settings mockup says (fade-edge cue, reset on reopen). The `glass` row shows its helper text.
 - **Patterns to follow:** existing `qs.Ui` `Toggle` and `NumberField` use in `SettingsPage.qml`.
 - **Test scenarios:**
   - Every toggle key present in today's `SettingsPage.qml` list appears in exactly one group. A missing or duplicated key fails the test.
   - Every key in the groups exists in `Settings.js` defaults.
   - Group order is Activities, Agents, Pages, Appearance.
+  - Settings defaults include `edgeLight` true and `glass` false; existing merge tests still pass.
+  - Static check: `SettingsPage.qml` has the overflow fade cue.
   - Static check: `SettingsPage.qml` no longer holds the inline toggle array (single source).
 - **Verification:**
   - Tests pass.
@@ -538,31 +567,29 @@ sequenceDiagram
 
 - **Goal:** Ship the two opt-in visual extras and release Island 0.7.0.
 - **Requirements:** R8, R18, R19, R20, R22.
-- **Dependencies:** U3. The settings rows come from U7.
+- **Dependencies:** U3, U7 (the `edgeLight` and `glass` keys and rows).
 - **Files:**
   - `plugins/io.github.duketopceo.island/Edge.js` (new)
   - `plugins/io.github.duketopceo.island/IslandWindow.qml`
-  - `plugins/io.github.duketopceo.island/Settings.js` (two new keys with defaults)
   - `plugins/io.github.duketopceo.island/README.md`
   - `plugins/io.github.duketopceo.island/manifest.json`
   - `catalog.json` (Island entry)
   - the review scorecard, wherever 0.6.0 updated it
   - `tests/test_island_edge.py` (new)
-  - `tests/test_island_settings.py` (extend)
 - **Approach:**
   1. `Edge.js` maps the top activity per KTD10:
-     - working agents → breathe
+     - working agents → breathe, chosen from the working-agent count passed in beside the top activity (no new pill activity, R21)
      - timer, transfer or charging progress → fill
-     - new alert id → one sweep
+     - new alert id → one sweep. `Edge.js` is a pure transition: it takes the previously seen alert id and returns the mode plus the id to remember, so a repeated id turns the sweep off
      - otherwise off
-  2. The body draws a 2px line along its bottom edge. The animation runs only in breathe or sweep mode, and becomes static under reduce-motion.
-  3. Add a `glass` setting that lowers surface alpha per KTD9.
+  2. The body draws a 2px line along its bottom edge. The animation runs only in breathe or sweep mode, only while the body is visible, and becomes static under reduce-motion.
+  3. Apply the `glass` alpha per KTD9 (capsule only, 0.78 floor).
   4. The README documents the Lua `hl.layer_rule` for namespace `omarchy-island`, and states that Island never changes Hyprland config.
   5. Bump the version to 0.7.0.
 - **Test scenarios:**
-  - Top activity "agents working" → breathe. A timer with 40% elapsed → fill with progress 0.4. A new alert id → sweep once; the same id again → off.
+  - Two working agents and a non-progress top activity → breathe. A timer with 40% elapsed → fill with progress 0.4. A new alert id → sweep once; the same id again → off.
   - With no activity, or with `edgeLight` false → off.
-  - Settings defaults: `edgeLight` true, `glass` false. Existing settings merge tests still pass.
+  - On a cutout screen, `glass` true leaves the notch body opaque.
   - The README contains the layer-rule snippet naming `omarchy-island`.
   - The manifest version is 0.7.0, and the release-readiness and manifest checks pass.
 - **Verification:**
@@ -570,7 +597,7 @@ sequenceDiagram
   - Pending owner verification:
     - the edge light breathes while an agent works
     - glass with the owner's rule shows blur behind the card
-    - with nothing live, Island uses no idle CPU in `top`
+    - with nothing live, Island uses no idle CPU in `top`; with agents working, the breathe loop stays under 1% CPU
 
 ---
 
