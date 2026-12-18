@@ -24,8 +24,8 @@ Item {
 
   Txt {
     id: glyphText
-    kind: "heading"
-    font.bold: false
+    kind: "title"
+    font.weight: Font.Normal
     text: row.activity ? row.activity.glyph : ""
     width: Commons.Style.spacing.controlHeight
     horizontalAlignment: Text.AlignHCenter
