@@ -3,11 +3,15 @@ import qs.Commons as Commons
 import qs.Ui
 import "Omacontrol.js" as Omacontrol
 import "Glyphs.js" as Glyphs
+import "Motion.js" as Motion
+import "SettingsGroups.js" as SettingsGroups
 
-// Settings: both hover delays and one toggle per live-activity integration
-// (KTD12). Edits save once per commit (one spin step, one finished text entry
-// or one toggle) into this plugin's own shell.json entry, through the root's
-// saveSettings(). Nothing is scrolled: the page fits the card.
+// Settings: grouped sections (SettingsGroups.js, KTD8) of toggles in two columns,
+// the hover delays under Appearance, and the Omacontrol shortcuts. Edits save once
+// per commit (one spin step, one finished text entry or one toggle) into this
+// plugin's own shell.json entry, through the root's saveSettings(). The page is a
+// Flickable inside the card: wheel steps 56 px (two rows) with the snap preset, a 24 px
+// fade marks a side with more content, and the scroll resets when the card opens.
 Item {
   id: page
 
@@ -23,30 +27,6 @@ Item {
   readonly property int closeDelay: island && island.settings ? island.settings.closeDelay : 450
   readonly property bool omacontrol: !!island && island.omacontrolAvailable === true
   readonly property bool needsEntry: (island && !island.entryExists) || page.lastResult === "noentry"
-  readonly property var toggles: [
-    { key: "dictation", label: "Dictation" },
-    { key: "media", label: "Media" },
-    { key: "charging", label: "Charging" },
-    { key: "hud", label: "Volume" },
-    { key: "screenRecording", label: "Recording" },
-    { key: "privacy", label: "Mic, cam" },
-    { key: "dnd", label: "DND" },
-    { key: "bluetooth", label: "Bluetooth" },
-    { key: "calendar", label: "Calendar" },
-    { key: "reminders", label: "Reminders" },
-    { key: "alerts", label: "Alerts" },
-    { key: "weather", label: "Weather" },
-    { key: "sansFont", label: "Sans font" },
-    { key: "agents", label: "Agents" },
-    { key: "steps", label: "Steps" },
-    { key: "messages", label: "Messages" },
-    { key: "dayflow", label: "Dayflow" },
-    { key: "shots", label: "Shots" },
-    { key: "live", label: "Live" },
-    { key: "shelf", label: "Shelf" },
-    { key: "notifications", label: "Inbox" },
-    { key: "permissions", label: "Prompts" }
-  ]
   // Who shows notifications now (Notifs.ownership): the state line and the
   // exact Omarchy command, as text only. The Island never runs it.
   readonly property var own: island && island.notifOwnership ? island.notifOwnership : null
@@ -54,7 +34,9 @@ Item {
   readonly property bool hudWaiting: island && island.settings && island.settings.hud === true && !island.hudEffective
 
   // A text field with focus keeps the card open (R10).
-  readonly property bool editing: openField.field.activeFocus || closeField.field.activeFocus
+  property bool openFocus: false
+  property bool closeFocus: false
+  readonly property bool editing: page.openFocus || page.closeFocus
   property bool holding: false
   onEditingChanged: page.syncHold()
   Component.onDestruction: if (page.holding) page.holdEnd()
@@ -71,72 +53,39 @@ Item {
     page.lastResult = page.island.saveSettings(edit)
   }
 
-  // The card sizes this page from its content, like every page (KTD2).
+  // The card sizes this page from its content, like every page (KTD2); the card
+  // caps it at its maximum height and the Flickable scrolls the rest.
   function count() { return 0 }
   function heightFor(n) { return settingsColumn.implicitHeight }
 
-  // No heading: the More chip and list already name the page, and the
-  // toggles need the room.
-  Column {
-    id: settingsColumn
-    anchors.fill: parent
-    spacing: Commons.Style.spacing.lg
+  // Pixels per wheel notch: two 28 px rows with their 8 px gap (DESIGN.md).
+  readonly property real wheelStep: 56
+  readonly property real fadeH: Commons.Style.space(24)
 
-    Row {
-      spacing: Commons.Style.spacing.huge * 2
+  onVisibleChanged: if (page.visible) { wheelAnim.stop(); flick.contentY = 0 }
 
-      NumberField {
-        id: openField
-        label: "Open delay (ms)"
-        from: 0
-        to: 600
-        stepSize: 10
-        value: page.openDelay
-        foreground: Commons.Color.popups.text
-        onModified: function(newValue) { page.commit({ openDelay: newValue }) }
-      }
-
-      NumberField {
-        id: closeField
-        label: "Close delay (ms)"
-        from: 150
-        to: 1500
-        stepSize: 50
-        value: page.closeDelay
-        foreground: Commons.Color.popups.text
-        onModified: function(newValue) { page.commit({ closeDelay: newValue }) }
-      }
-
-      // Beside the delays, where the row has room for the full label.
-      Toggle {
-        width: page.width - openField.width - closeField.width - Commons.Style.spacing.huge * 4
-        anchors.bottom: parent.bottom
-        label: "Load album art from the web"
-        titleSize: Commons.Style.font.body
-        checked: page.island && page.island.settings ? page.island.settings.webArt === true : true
-        foreground: Commons.Color.popups.text
-        onClicked: page.commit({ webArt: !checked })
-      }
-    }
+  // One section's toggles in two columns, then its helper lines.
+  component ToggleGrid: Column {
+    id: grid
+    property var items: []
+    width: page.width
+    spacing: Commons.Style.spacing.sm
 
     Grid {
-      columns: 6
+      columns: 2
       columnSpacing: Commons.Style.spacing.huge
-      rowSpacing: Commons.Style.spacing.sm
+      rowSpacing: Commons.Style.spacing.lg
 
       Repeater {
-        model: page.toggles
+        model: grid.items
 
         Toggle {
           required property var modelData
-          width: (page.width - Commons.Style.spacing.huge * 5) / 6
-          // Twenty-two toggles in six columns keep the four rows the page was
-          // sized for: shorter than the Ui default so the page and the
-          // Omacontrol row fit the card without scrolling. Labels stay short.
-          height: Commons.Style.spacing.controlHeight + Commons.Style.spacing.lg
+          width: (grid.width - Commons.Style.spacing.huge) / 2
+          height: Commons.Style.spacing.controlHeight
           label: modelData.label
-          titleSize: Commons.Style.font.bodySmall
-          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : modelData.key !== "notifications" && modelData.key !== "permissions"
+          titleSize: Commons.Style.font.body
+          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : SettingsGroups.defaultFor(modelData.key)
           foreground: Commons.Color.popups.text
           onClicked: {
             var edit = {}
@@ -146,6 +95,116 @@ Item {
         }
       }
     }
+
+    Repeater {
+      model: grid.items
+
+      Txt {
+        required property var modelData
+        visible: modelData.helper !== undefined
+        height: visible ? implicitHeight : 0
+        kind: "caption"
+        wrap: true
+        width: grid.width
+        text: modelData.helper !== undefined ? modelData.label + ": " + modelData.helper : ""
+      }
+    }
+  }
+
+  Flickable {
+    id: flick
+    anchors.fill: parent
+    clip: true
+    contentWidth: width
+    contentHeight: settingsColumn.implicitHeight
+    boundsBehavior: Flickable.StopAtBounds
+    flickableDirection: Flickable.VerticalFlick
+
+    // Wheel notches step 56 px, eased with the snap preset; drag and flick stay Qt's.
+    WheelHandler {
+      acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+      onWheel: function(event) {
+        var max = Math.max(0, flick.contentHeight - flick.height)
+        var base = wheelAnim.running ? wheelAnim.to : flick.contentY
+        var to = Math.max(0, Math.min(max, base - (event.angleDelta.y > 0 ? 1 : -1) * page.wheelStep))
+        wheelAnim.stop()
+        wheelAnim.from = flick.contentY
+        wheelAnim.to = to
+        wheelAnim.start()
+      }
+    }
+
+    NumberAnimation {
+      id: wheelAnim
+      target: flick
+      property: "contentY"
+      duration: Commons.Style.duration(Motion.preset("snap").duration * 1000)
+      easing.type: Easing.OutCubic
+    }
+
+    Column {
+      id: settingsColumn
+      width: flick.width
+      spacing: Commons.Style.spacing.lg
+
+      Repeater {
+        model: SettingsGroups.GROUPS
+
+        Column {
+          id: section
+          required property var modelData
+          width: settingsColumn.width
+          spacing: Commons.Style.spacing.lg
+
+          Txt {
+            kind: "label"
+            text: section.modelData.title
+          }
+
+          // The delays and the album-art toggle belong to Appearance.
+          Row {
+            visible: section.modelData.id === "appearance"
+            height: visible ? implicitHeight : 0
+            spacing: Commons.Style.spacing.huge * 2
+
+            NumberField {
+              id: openField
+              label: "Open delay (ms)"
+              from: 0
+              to: 600
+              stepSize: 10
+              value: page.openDelay
+              foreground: Commons.Color.popups.text
+              onModified: function(newValue) { page.commit({ openDelay: newValue }) }
+              Binding { target: page; property: "openFocus"; value: openField.field.activeFocus; when: openField.visible }
+            }
+
+            NumberField {
+              id: closeField
+              label: "Close delay (ms)"
+              from: 150
+              to: 1500
+              stepSize: 50
+              value: page.closeDelay
+              foreground: Commons.Color.popups.text
+              onModified: function(newValue) { page.commit({ closeDelay: newValue }) }
+              Binding { target: page; property: "closeFocus"; value: closeField.field.activeFocus; when: closeField.visible }
+            }
+
+            Toggle {
+              width: page.width - openField.width - closeField.width - Commons.Style.spacing.huge * 4
+              anchors.bottom: parent.bottom
+              label: "Load album art from the web"
+              titleSize: Commons.Style.font.body
+              checked: page.island && page.island.settings ? page.island.settings.webArt === true : true
+              foreground: Commons.Color.popups.text
+              onClicked: page.commit({ webArt: !checked })
+            }
+          }
+
+          ToggleGrid { items: section.modelData.toggles }
+        }
+      }
 
     // System settings: shortcuts into Omacontrol, drawn only while it is
     // available. Each opens its window on one page and closes the card.
@@ -221,6 +280,35 @@ Item {
       wrap: true
       text: "Enable the Island plugin first: there is no settings entry to save to yet."
       width: parent.width
+    }
+    }
+  }
+
+  // Overflow cue: a fade of the body surface at an edge with more content, hidden at
+  // the ends. Purely visual: it never takes input.
+  Rectangle {
+    id: topFade
+    anchors.top: parent.top
+    width: parent.width
+    height: page.fadeH
+    visible: !flick.atYBeginning
+    enabled: false
+    gradient: Gradient {
+      GradientStop { position: 0; color: Commons.Color.popups.background }
+      GradientStop { position: 1; color: Qt.alpha(Commons.Color.popups.background, 0) }
+    }
+  }
+
+  Rectangle {
+    id: bottomFade
+    anchors.bottom: parent.bottom
+    width: parent.width
+    height: page.fadeH
+    visible: !flick.atYEnd
+    enabled: false
+    gradient: Gradient {
+      GradientStop { position: 0; color: Qt.alpha(Commons.Color.popups.background, 0) }
+      GradientStop { position: 1; color: Commons.Color.popups.background }
     }
   }
 }
