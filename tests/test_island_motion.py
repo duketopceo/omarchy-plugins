@@ -142,3 +142,7 @@ def test_reduce_motion_reaches_target_within_120ms():
 
 def test_reduce_motion_scale_zero_is_instant():
     assert js("M.reduced(0, 100, 0, 0)") == 100
+
+
+def test_snap_ms_is_the_snap_preset_in_ms():
+    assert js("M.SNAP_MS") == 200

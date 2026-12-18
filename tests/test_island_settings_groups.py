@@ -105,3 +105,9 @@ def test_page_no_longer_holds_inline_toggle_array():
     qml = (PLUGIN / "SettingsPage.qml").read_text()
     assert "property var toggles" not in qml
     assert 'key: "dictation"' not in qml
+
+
+def test_settings_wheel_ignores_zero_delta_and_follows_touchpad_pixels():
+    src = (PLUGIN / "SettingsPage.qml").read_text()
+    assert "if (event.angleDelta.y === 0) return" in src
+    assert "event.pixelDelta.y !== 0" in src

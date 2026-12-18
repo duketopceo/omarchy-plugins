@@ -101,8 +101,13 @@ Item {
   Component.onCompleted: page.syncHero()
 
   function count() { return Math.min(page.maxStrip, page.rowIds.length) }
+  // The tile band shows only if it was counted in the last committed height,
+  // so a band appearing while the card is open waits for the next commit
+  // instead of pushing the quick-action row out of the card.
+  property bool bandCommitted: false
   function heightFor(n) {
-    var tiles = page.composed.tiles.length > 0 ? page.gap + page.blockH : 0
+    page.bandCommitted = page.composed.tiles.length > 0
+    var tiles = page.bandCommitted ? page.gap + page.blockH : 0
     return header.implicitHeight + page.gap + page.blockH + tiles + n * (page.rowH + page.gap) + page.gap + page.rowH
   }
 
@@ -297,7 +302,7 @@ Item {
     // ---- tiles (only sources with content) ----
     Row {
       id: tiles
-      visible: page.tileKeys.length > 0
+      visible: page.bandCommitted && page.tileKeys.length > 0
       width: parent.width
       height: visible ? page.blockH : 0
       spacing: page.gap

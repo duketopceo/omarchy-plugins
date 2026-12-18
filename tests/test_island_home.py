@@ -164,3 +164,9 @@ def test_island_passes_unread_and_agent_counts():
 def test_action_labels_name_the_page():
     assert [js(f'M.openLabel("{a}")') for a in ("agents", "inbox", "music", "dayflow", "")] == [
         "Agents", "Inbox", "Music", "Dayflow", ""]
+
+
+def test_tile_band_waits_for_a_committed_height():
+    src = (PLUGIN / "HomePage.qml").read_text()
+    assert "page.bandCommitted = page.composed.tiles.length > 0" in src
+    assert "visible: page.bandCommitted && page.tileKeys.length > 0" in src

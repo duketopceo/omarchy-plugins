@@ -125,6 +125,13 @@ Item {
       acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
       onWheel: function(event) {
         var max = Math.max(0, flick.contentHeight - flick.height)
+        // Touchpads report pixel deltas: follow them 1:1, no easing.
+        if (event.pixelDelta.y !== 0) {
+          wheelAnim.stop()
+          flick.contentY = Math.max(0, Math.min(max, flick.contentY - event.pixelDelta.y))
+          return
+        }
+        if (event.angleDelta.y === 0) return
         var base = wheelAnim.running ? wheelAnim.to : flick.contentY
         var to = Math.max(0, Math.min(max, base - (event.angleDelta.y > 0 ? 1 : -1) * page.wheelStep))
         wheelAnim.stop()
