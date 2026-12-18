@@ -60,3 +60,10 @@ def test_step_edges():
     assert js("step", off["model"], True)["edge"] == "on"
     quiet = js("step", m, False)
     assert quiet["edge"] == "" and quiet["model"] == {"seen": True, "on": False}
+
+
+def test_effective_reads_islands_flag_when_island_owns_notifications_else_omarchys():
+    assert js("effective", True, False, True) is True
+    assert js("effective", True, True, False) is False
+    assert js("effective", False, True, False) is True
+    assert js("effective", False, False, True) is False

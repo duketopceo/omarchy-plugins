@@ -10,10 +10,13 @@ import "Timer.js" as IslandTimer
 import "Hud.js" as Hud
 import "Alert.js" as Alert
 import "Dnd.js" as Dnd
+import "Permission.js" as Permission
+import "Notifs.js" as Notifs
 import "Pages.js" as Pages
 import "More.js" as More
 import "Omacontrol.js" as Omacontrol
 import "Agents.js" as Agents
+import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
 
@@ -142,6 +145,12 @@ Item {
     enabled: root.settings.calendar === true
   }
 
+  // Pending omarchy-reminder countdown (KTD8); read-only.
+  ReminderSource {
+    id: reminder
+    enabled: root.settings.reminders === true && root.tools["omarchy-reminder"] === true
+  }
+
   // ---- indicators: mic and camera in use, Do Not Disturb (R8-R10) ----
   PrivacySource {
     id: privacy
@@ -155,15 +164,97 @@ Item {
   readonly property bool micInUse: privacy.micInUse
   readonly property bool cameraInUse: privacy.cameraInUse
 
-  readonly property bool dndAvailable: root.settings.dnd === true && Dnd.available(root.shellText)
+  // ---- opt-in notification inbox (KTD9) ----
+  // The Island only READS whether Omarchy's notification service is disabled
+  // (shell.json); it never enables or disables it. The server loads only when
+  // the inbox setting is on AND Omarchy's service is off (Notifs.ownership).
+  readonly property bool omarchyNotificationsOff: !Dnd.available(root.shellText)
+  readonly property var notifOwnership: Notifs.ownership(root.settings.notifications === true, root.omarchyNotificationsOff)
+  readonly property bool notifOwned: root.notifOwnership.gateOpen
+  // Focus turns on by itself during screen recording and under real fullscreen.
+  property bool anyFullscreen: false
+  // Every screen's window is hidden by fullscreen (an Island with no screens counts as hidden).
+  property bool allHidden: false
+  NotifServer {
+    id: notifs
+    gate: root.notifOwned
+    autoFocus: screenrec.model.recording === true || root.anyFullscreen
+    bannerMs: Alert.ALERT_MS
+    helperDir: root.helperDir
+  }
+  readonly property var notifRows: root.notifOwned ? notifs.rows : []
+  readonly property int notifHeld: root.notifOwned ? notifs.heldCount : 0
+  readonly property bool notifFocus: root.notifOwned && notifs.focusOn
+  function notifDismiss(id) { notifs.dismiss(id) }
+  function notifClear() { notifs.clearAll() }
+  function notifInvoke(id) { notifs.invoke(id) }
+  // The manual focus switch (the Inbox header, the pill's DND control, IPC).
+  function toggleFocus() { root.setFocus(!notifs.quiet) }
+  function setFocus(on) {
+    if (!root.notifOwned) return "off"
+    notifs.setQuiet(on)
+    root.pushAlert(Alert.dnd(notifs.quiet))
+    return "ok"
+  }
+  function inboxAction(action) {
+    if (!root.notifOwned) return "off"
+    var a = String(action || "")
+    if (a === "" || a === "open") { root.openPage("inbox"); return "ok" }
+    if (a === "clear") { notifs.clearAll(); return "ok" }
+    return "unknown"
+  }
+  function quietAction(mode) {
+    var m = String(mode || "")
+    if (m !== "on" && m !== "off" && m !== "toggle") return "unknown"
+    return root.setFocus(m === "toggle" ? !notifs.quiet : m === "on")
+  }
+
+  readonly property bool dndAvailable: root.settings.dnd === true && (Dnd.available(root.shellText) || root.notifOwned)
   DndSource {
     id: dnd
     enabled: root.dndAvailable
-    canToggle: root.tools["omarchy-toggle-notification-silencing"] === true
+    islandOwns: root.notifOwned
+    islandQuiet: notifs.quiet
+    canToggle: root.notifOwned || root.tools["omarchy-toggle-notification-silencing"] === true
     onToggled: function(edge) { root.pushAlert(Alert.dnd(edge === "on")) }
+    onIslandToggle: root.toggleFocus()
   }
   readonly property bool dndOn: dnd.on
   function toggleDnd() { dnd.toggle() }
+
+  // ---- Claude Code permission prompts (KTD5, U4) ----
+  // Off until the owner turns the setting on. `hidden` is true only when NO Island
+  // window is visible (every screen under real fullscreen): with several screens
+  // the prompt can still be seen and answered on any screen whose window shows,
+  // and the hook helper falls through to the terminal otherwise.
+  PermissionSource {
+    id: permission
+    enabled: root.settings.permissions === true
+    hidden: root.allHidden
+  }
+  readonly property var permissionHead: Permission.head(permission.model)
+  readonly property string permissionPosition: Permission.position(permission.model)
+  readonly property var permissionActivity: Permission.activity(permission.model, Glyphs.glyph("bell"))
+
+  // ---- file shelf (KTD12): files dropped on the pill, in memory only ----
+  ShelfSource {
+    id: shelf
+    enabled: root.settings.shelf === true
+  }
+  // A drop on the pill: `urls` is the dropped list (empty for a non-file drop).
+  // Pushes "Added to shelf" for any file, else "Files only"; "off" when the
+  // setting is off (the drop area is disabled then, so this is a guard).
+  function shelfDrop(urls) {
+    if (!shelf.enabled) return "off"
+    var r = shelf.drop(urls)
+    root.pushAlert(r.accepted > 0 ? Alert.shelfAdded() : Alert.filesOnly())
+    return r.accepted > 0 ? "ok" : "files-only"
+  }
+  readonly property var shelfRows: shelf.rows
+  function shelfOpen(path) { shelf.open(path) }
+  function shelfShow(path) { shelf.showInFolder(path) }
+  function shelfCopy(path) { shelf.copyPath(path) }
+  function shelfRemove(path) { shelf.remove(path) }
 
   // ---- transient alerts (KTD7) ----
   // At most one; each window shows it, gates it and times its end (KTD7).
@@ -307,17 +398,40 @@ Item {
     onTriggered: { systemStatus.refresh(); root.refreshMore() }
   }
 
-  // Agents: herdr and Claude Code sessions; at load (detection), on open, and
-  // every 3 s while an Agents page is open.
+  // Poll more slowly in the background to surface waiting agents without a
+  // continuous process; the open Agents page refreshes more frequently.
+  property var attentionPrevious: null
+  property int attentionNeeds: 0
   PollSource {
     id: agentsSrc
-    command: ["/usr/bin/python3", root.helperDir + "/island-agents"]
-    active: root.settings.agents === true && root.pageOpen("agents")
-    interval: 3000
+    command: root.settings.steps === true ? ["/usr/bin/python3", root.helperDir + "/island-agents"]
+                                          : ["/usr/bin/python3", root.helperDir + "/island-agents", "--no-steps"]
+    active: root.settings.agents === true
+    interval: root.pageOpen("agents") ? 3000 : 15000
     Component.onCompleted: root.refreshAgents()
+    onUpdated: {
+      // A result landing after the agents setting went off raises nothing.
+      if (root.settings.agents !== true || !data || data.ok !== true) { root.attentionNeeds = 0; return }
+      var next = Agents.attentionStep(root.attentionPrevious, data.sessions)
+      root.attentionPrevious = next.previous
+      root.attentionNeeds = next.needs
+      if (next.completed > 0)
+        root.pushAlert({kind: "agent", title: "Agent finished", detail: next.completed + (next.completed === 1 ? " turn completed" : " turns completed"), glyph: Glyphs.glyph("check")})
+    }
   }
   function refreshAgents() { if (root.settings.agents === true) agentsSrc.refresh() }
-  readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data) : []
+  PollSource {
+    id: transferSrc
+    command: ["/usr/bin/python3", root.helperDir + "/island-transfers"]
+    active: true
+    interval: 10000
+  }
+  ExternalSource {
+    id: externalSrc
+    enabled: root.settings.live === true
+    helperDir: root.helperDir
+  }
+  readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data, {steps: root.settings.steps === true}) : []
   // Home's one-line agent summary, e.g. "1 needs you · 2 working".
   readonly property string agentsSummary: Agents.countsText(root.agentRows)
   function focusAgent(row) {
@@ -389,6 +503,24 @@ Item {
     return "ok"
   }
 
+  property bool notificationCenterManifest: false
+  // Watched and re-read on open: a plugin rescan can remove it while Island stays loaded.
+  FileView {
+    id: notificationCenterFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/plugins/jankeesvw.notification-center/manifest.json"
+    printErrors: false
+    watchChanges: true
+    onFileChanged: reload()
+    onLoaded: root.notificationCenterManifest = true
+    onLoadFailed: root.notificationCenterManifest = false
+  }
+  readonly property bool notificationCenterAvailable: More.notificationCenterAvailable(root.shellText, root.notificationCenterManifest, root.notifOwned)
+  function openNotificationCenter() {
+    if (!root.notificationCenterAvailable) return
+    root.close()
+    Quickshell.execDetached(More.notificationCenterArgv())
+  }
+
   // Messages: Blip's own state file, counts only (More.js).
   property string blipText: ""
   FileView {
@@ -425,32 +557,39 @@ Item {
 
   readonly property var pageAvail: ({
     music: root.settings.media === true && root.mediaActivity !== null,
-    agents: root.settings.agents === true && agentsSrc.data !== null && (agentsSrc.data.herdr === true || agentsSrc.data.claude === true),
+    agents: root.settings.agents === true && agentsSrc.data !== null && (agentsSrc.data.herdr === true || agentsSrc.data.claude === true || root.agentRows.length > 0),
     messages: root.settings.messages === true && root.messages.ok,
     dayflow: root.dayflow !== null,
-    shots: root.shots !== null
+    shots: root.shots !== null,
+    shelf: root.settings.shelf === true,
+    inbox: root.notifOwned
   })
   readonly property var pageLive: ({
     messages: root.messages.live,
     shots: More.shotsLive(root.shotsModel),
-    dayflow: More.dayflowLive(root.dayflow)
+    dayflow: More.dayflowLive(root.dayflow),
+    shelf: shelf.live,
+    inbox: notifs.live
   })
 
   onOpenedChanged: {
     if (!root.opened) return
     homeStatus.refresh()
+    notificationCenterFile.reload()
     root.refreshMore()
     root.refreshAgents()
+    reminder.refresh()
   }
   onOpenPagesChanged: {
     if (root.pageOpen("home")) root.refreshWeather()
     if (root.pageOpen("shots")) root.markShotsSeen()
+    if (root.pageOpen("inbox")) notifs.markRead()
   }
 
   // Every source's activity in one list; Activity.js lays it out per window.
   readonly property var activities: [dictation.activity, screenrec.activity, hud.activity, root.timerActivity,
                                      media.activity, charging.activity, bluetooth.activity,
-                                     calendar.activity]
+                                     calendar.activity, reminder.activity, shelf.activity, notifs.banner, root.permissionActivity, root.settings.agents === true && root.attentionNeeds > 0 ? {id: "agent-attention", active: true, priority: 70, text: root.attentionNeeds + (root.attentionNeeds === 1 ? " needs you" : " need you"), glyph: Glyphs.glyph("person"), card: root.attentionNeeds + (root.attentionNeeds === 1 ? " agent needs you" : " agents need you")} : null].concat(More.transferActivities(transferSrc.data), externalSrc.activities)
   // When the list last changed, for Activity.js's expiry check.
   property real activityClock: Date.now()
   onActivitiesChanged: root.activityClock = Date.now()
@@ -478,6 +617,9 @@ Item {
       if (action === "add") { root.timerUpdate(IslandTimer.add(root.timerModel, 60000, now)); return "ok" }
       if (action === "cancel") { root.timerUpdate(IslandTimer.cancel(root.timerModel)); return "ok" }
     }
+    // The request id is the action and the behavior the value. IPC's act() passes 0, so
+    // it can never answer a request; only the card's buttons reach this with a string.
+    if (id === "permission") return permission.respond(String(action), value) ? "ok" : "unknown"
     if (id === "calendar" && action === "join") { calendar.join(); return "ok" }
     if (id === "omacontrol") return root.openOmacontrol(action)
     return "unknown"
@@ -547,7 +689,15 @@ Item {
   Timer {
     id: hyprSettle
     interval: 250
-    onTriggered: root.hyprRevision++
+    onTriggered: { root.hyprRevision++; root.refreshAnyFullscreen() }
+  }
+  // Any screen under real fullscreen: one of focus mode's automatic conditions.
+  function refreshAnyFullscreen() {
+    // allHidden is true with no screens at all, like an empty "every".
+    var n = 0
+    for (var i = 0; i < Quickshell.screens.length; i++) if (root.fullscreenOn(Quickshell.screens[i])) n++
+    root.anyFullscreen = n > 0
+    root.allHidden = n === Quickshell.screens.length
   }
 
   // ---- one window per screen ----
@@ -643,7 +793,7 @@ Item {
     var activities = root.activitiesJson()
     var indicators = { mic: root.micInUse, camera: root.cameraInUse, dnd: root.dndOn,
                        dndAvailable: root.dndAvailable, recording: screenrec.model.recording === true,
-                       micMuted: root.micMuted }
+                       micMuted: root.micMuted, notifications: root.notifOwnership.state }
     for (var i = 0; i < list.length; i++) {
       var s = list[i].snapshot()
       s.activities = activities
@@ -666,11 +816,20 @@ Item {
     // card-only (a 0 here would silently rewind the track).
     function act(id: string, action: string): string {
       if (action === "seek") return "unknown"
+      // Permission prompts are answered only by a click on the card, never over IPC:
+      // any same-user process can call this target.
+      if (id === "permission") return "unknown"
       return root.act(id, action, 0)
     }
     // Starts the Island's timer: `timer 5m`, `timer 90s`, `timer 1h30m`.
     function timer(spec: string): string { return root.startTimer(spec) }
     // Shows a sample alert: charging, timer, bluetooth, dnd or mic.
     function preview(kind: string): string { return root.previewAlert(kind) }
+    // The notification inbox, while the Island owns notifications: `inbox open`
+    // (also with no argument) or `inbox clear`; "off" when it does not own them.
+    function inbox(action: string): string { return root.inboxAction(action) }
+    // Focus mode: `quiet on`, `quiet off` or `quiet toggle`; "off" when the Island
+    // does not own notifications. (`focus` already focuses the card.)
+    function quiet(mode: string): string { return root.quietAction(mode) }
   }
 }

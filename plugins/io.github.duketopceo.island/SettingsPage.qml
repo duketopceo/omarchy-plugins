@@ -33,14 +33,23 @@ Item {
     { key: "dnd", label: "DND" },
     { key: "bluetooth", label: "Bluetooth" },
     { key: "calendar", label: "Calendar" },
+    { key: "reminders", label: "Reminders" },
     { key: "alerts", label: "Alerts" },
     { key: "weather", label: "Weather" },
     { key: "sansFont", label: "Sans font" },
     { key: "agents", label: "Agents" },
+    { key: "steps", label: "Steps" },
     { key: "messages", label: "Messages" },
     { key: "dayflow", label: "Dayflow" },
-    { key: "shots", label: "Shots" }
+    { key: "shots", label: "Shots" },
+    { key: "live", label: "Live" },
+    { key: "shelf", label: "Shelf" },
+    { key: "notifications", label: "Inbox" },
+    { key: "permissions", label: "Prompts" }
   ]
+  // Who shows notifications now (Notifs.ownership): the state line and the
+  // exact Omarchy command, as text only. The Island never runs it.
+  readonly property var own: island && island.notifOwnership ? island.notifOwnership : null
   // The HUD only shows once the owner has turned off Omarchy's own OSD.
   readonly property bool hudWaiting: island && island.settings && island.settings.hud === true && !island.hudEffective
 
@@ -67,7 +76,7 @@ Item {
   function heightFor(n) { return settingsColumn.implicitHeight }
 
   // No heading: the More chip and list already name the page, and the
-  // fifteen toggles need the room.
+  // toggles need the room.
   Column {
     id: settingsColumn
     anchors.fill: parent
@@ -111,8 +120,8 @@ Item {
     }
 
     Grid {
-      columns: 4
-      columnSpacing: Commons.Style.spacing.huge * 2
+      columns: 6
+      columnSpacing: Commons.Style.spacing.huge
       rowSpacing: Commons.Style.spacing.sm
 
       Repeater {
@@ -120,13 +129,14 @@ Item {
 
         Toggle {
           required property var modelData
-          width: (page.width - Commons.Style.spacing.huge * 6) / 4
-          // Sixteen toggles in four columns: shorter than the Ui default so
-          // the page and the Omacontrol row fit the card without scrolling.
+          width: (page.width - Commons.Style.spacing.huge * 5) / 6
+          // Twenty-two toggles in six columns keep the four rows the page was
+          // sized for: shorter than the Ui default so the page and the
+          // Omacontrol row fit the card without scrolling. Labels stay short.
           height: Commons.Style.spacing.controlHeight + Commons.Style.spacing.lg
           label: modelData.label
           titleSize: Commons.Style.font.bodySmall
-          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : true
+          checked: page.island && page.island.settings ? page.island.settings[modelData.key] === true : modelData.key !== "notifications" && modelData.key !== "permissions"
           foreground: Commons.Color.popups.text
           onClicked: {
             var edit = {}
@@ -185,6 +195,16 @@ Item {
           }
         }
       }
+    }
+
+    Txt {
+      visible: page.own !== null
+      kind: "caption"
+      wrap: true
+      // opacity is the Txt default; a warning is drawn at full strength.
+      opacity: page.own !== null && page.own.warning === true ? 1 : 0.65
+      text: page.own === null ? "" : page.own.text + (page.own.command !== "" ? " " + page.own.command : "")
+      width: page.width
     }
 
     Txt {

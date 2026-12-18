@@ -1,0 +1,11 @@
+{
+  "name": "island-local",
+  "owner": { "name": "duketopceo" },
+  "plugins": [
+    {
+      "name": "island-claude",
+      "source": "./",
+      "description": "Island hooks for Claude Code: permission prompts and session steps."
+    }
+  ]
+}

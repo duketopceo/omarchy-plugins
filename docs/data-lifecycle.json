@@ -140,6 +140,46 @@
       "export": "not applicable"
     },
     {
+      "id": "island_reminder",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "the earliest pending omarchy-reminder label and fire time as a countdown in the Island",
+      "egress": "none; runs Omarchy's own read-only `omarchy-reminder show --json` (the reminder text comes from the owner's own reminders)",
+      "retention": "in memory only, replaced every 60 s, when the card opens and once just after the next fire time; nothing written to disk",
+      "pause": true,
+      "delete": "nothing to delete; turning the reminders setting off clears the in-memory countdown. The Island never sets or clears a reminder",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_external",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "live activities the owner's own scripts post with island-live, shown in the Island pill and card",
+      "egress": "none; display-only JSON files (id, text, card, glyph, priority, progress, ttl, time) in $XDG_RUNTIME_DIR/island/live/, read locally by the Island; no field can open a link or run a command",
+      "retention": "tmpfs only: each entry expires 5 minutes after it was last set (at most 1 hour) and is pruned on the next post; at most 8 entries; everything is gone at logout",
+      "pause": true,
+      "delete": "island-live drop <id>, or delete the files in $XDG_RUNTIME_DIR/island/live/",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_shelf",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "file shelf: files dropped on the Island pill are listed on the Shelf page to open, show in folder, copy the path or remove",
+      "egress": "none; only references (absolute paths) are kept, nothing is copied or read, and the path is passed to xdg-open or wl-copy only when the owner clicks an action",
+      "retention": "in memory only, at most 30 items, each dropped after 1 hour or when the shell restarts; nothing written to disk",
+      "pause": true,
+      "delete": "remove an item from the Shelf page, turn the shelf setting off (empties it) or restart the shell",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_notifications",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "opt-in notification inbox: when the owner turns the Island inbox on and disables omarchy.notifications through Omarchy, the Island receives desktop notifications, shows a banner and keeps them in the Inbox page with focus mode and a digest of held ones",
+      "egress": "none; notification text is stored and shown as plain text on this machine only, never put in a command line, and digests are built locally from counts, app names and titles",
+      "retention": "at most 100 inbox entries and 100 held entries in the Island's own state file (directory 0700, file 0600, written by temporary file and rename), plus the manual focus flag; the oldest entry is dropped first; the Island never enables or disables Omarchy's notification service",
+      "pause": true,
+      "delete": "Clear all or Dismiss on the Inbox page, turn the inbox setting off (the server stops, the file stays until cleared), or delete the island inbox state file",
+      "export": "not applicable"
+    },
+    {
       "id": "island_messages_counts",
       "owner": "io.github.duketopceo.island",
       "purpose": "unread message counts per chat on the Messages page",
@@ -167,6 +207,26 @@
       "retention": "in memory only, read once per card open; the unseen marker lives in memory and resets with the shell",
       "pause": true,
       "delete": "nothing to delete; turning the shots setting off hides the page",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_permission",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "Claude Code permission requests (tool, command or file path, project folder name) shown for an Allow or Deny click",
+      "egress": "none; a local Unix socket at $XDG_RUNTIME_DIR/island/permission.sock in a 0700 directory; the answer goes back only to the connection that asked",
+      "retention": "in memory only; a request leaves the queue when it is answered, its connection closes, 95 s pass, or the shell restarts; the socket file is removed with the runtime directory at logout",
+      "pause": true,
+      "delete": "nothing to delete; turning the permissions setting off closes the socket and drops every request",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_claude_steps",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "the latest four steps and idle or working state of each Claude Code session (for example Edits Island.qml, Runs pytest) for the Agents page",
+      "egress": "none; one file per session in $XDG_RUNTIME_DIR/island/claude/ (mode 0600, directory 0700), written by the island-claude-hook helper and read locally by island-agents, which joins each file to a live Claude session and shows only the verb and target, re-redacted by Steps.js; only a file name, a URL host or a program name is kept, never prompt text, tool output, file contents or command arguments",
+      "retention": "tmpfs only: the newest four steps per session, removed on SessionEnd (the Agents helper ignores, and never deletes, a file whose session has no live process) and everything is gone at logout",
+      "pause": true,
+      "delete": "delete the files in $XDG_RUNTIME_DIR/island/claude/, or disable the island-claude Claude Code plugin",
       "export": "not applicable"
     }
   ]

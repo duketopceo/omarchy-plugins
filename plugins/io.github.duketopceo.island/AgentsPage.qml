@@ -2,6 +2,7 @@ import QtQuick 6.11
 import Quickshell
 import qs.Commons as Commons
 import "Agents.js" as Agents
+import "Steps.js" as Steps
 import "Glyphs.js" as Glyphs
 
 // Agents: herdr and Claude Code sessions as a grid of tiles, the ones that
@@ -10,8 +11,14 @@ import "Glyphs.js" as Glyphs
 // its host, and one status mark: a solid urgent dot for needs-you, a pulsing
 // accent dot for working, a check for done, a dim dot for idle. Clicking a
 // tile with a window focuses its terminal through Hyprland (and herdr's own
-// terminal focus for herdr sessions). Approve/deny is not here: it needs a
-// hook socket (follow-up).
+// terminal focus for herdr sessions). Permission prompts are answered on the
+// card itself (PermissionView), not on this page.
+//
+// Steps (R5): a Claude session's tile shows its newest step ("Runs pytest") in
+// place of the caption, and the lead session (the first row that has steps, so
+// the one that needs you first) lists up to four in a strip under the grid.
+// Every step line goes through Steps.lines(), which redacts what the helper
+// read from a step file; Steps off in Settings leaves no step lines at all.
 Item {
   id: page
 
@@ -25,6 +32,15 @@ Item {
   readonly property int headerH: Commons.Style.space(22)
   readonly property var rows: page.island ? page.island.agentRows : []
   readonly property var pills: Agents.pills(page.rows)
+  readonly property int stripLines: 4
+  readonly property int lineH: Commons.Style.space(16)
+  readonly property int stripH: Commons.Style.spacing.xxl * 2 + (page.stripLines + 1) * page.lineH
+  // The row whose steps fill the strip: the first with two or more (one is already on its tile).
+  readonly property var lead: {
+    for (var i = 0; i < page.rows.length; i++) if (Steps.lines(page.rows[i].steps).length > 1) return page.rows[i]
+    return null
+  }
+  readonly property var leadLines: page.lead ? Steps.lines(page.lead.steps) : []
 
   // Keyed on session ids, reassigned only when the set or order changes, so
   // a poll does not rebuild a tile under a click. "" is the "+N idle" tile.
@@ -47,7 +63,7 @@ Item {
   function heightFor(n) {
     if (n <= 0) return page.tileH
     var r = Math.ceil(n / page.cols)
-    return page.headerH + page.gap + r * page.tileH + (r - 1) * page.gap
+    return page.headerH + page.gap + r * page.tileH + (r - 1) * page.gap + (page.lead ? page.gap + page.stripH : 0)
   }
 
   // The app's icon: the icon theme, else Omarchy's agent mark (a file looked
@@ -234,11 +250,12 @@ Item {
               Txt {
                 width: parent.width
                 kind: "caption"
-                text: cell.row ? (cell.row.host !== "" && cell.row.host !== cell.row.title ? cell.row.host : cell.row.app) : ""
+                readonly property var stepLines: cell.row ? Steps.lines(cell.row.steps, 1) : []
+                text: cell.row ? (cell.row.statusLabel === "status unknown" ? "Status unknown" : (stepLines.length > 0 ? stepLines[0] : (cell.row.host !== "" && cell.row.host !== cell.row.title ? cell.row.host : cell.row.app))) : ""
               }
             }
             Mark {
-              visible: !cell.isMore
+              visible: !cell.isMore && cell.status !== "unknown"
               status: cell.status
               shown: page.visible
               anchors.right: parent.right
@@ -256,6 +273,37 @@ Item {
               opacity: 0.6
               text: page.more ? page.more.label : ""
             }
+          }
+        }
+      }
+    }
+
+    // The lead session's recent steps, newest first.
+    Item {
+      id: strip
+      visible: page.lead !== null
+      width: parent.width
+      height: page.stripH
+
+      Plate { anchors.fill: parent }
+      Column {
+        anchors.fill: parent
+        anchors.margins: Commons.Style.spacing.xxl
+        spacing: 0
+
+        Txt {
+          width: parent.width
+          height: page.lineH
+          kind: "caption"
+          text: page.lead ? page.lead.title : ""
+        }
+        Repeater {
+          model: page.leadLines
+          Txt {
+            required property string modelData
+            width: parent.width
+            height: page.lineH
+            text: modelData
           }
         }
       }

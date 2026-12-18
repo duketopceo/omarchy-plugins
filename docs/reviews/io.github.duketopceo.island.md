@@ -33,7 +33,7 @@ See docs/SCORECARD.md for semantics.
       "date": null
     }
   },
-  "notes": "Initial state: not yet assessed against docs/SCORECARD.md."
+  "notes": "Not yet assessed against docs/SCORECARD.md; 0.6.0 feature pull verification is under Feature pull (0.6.0)."
 }
 ```
 
@@ -246,3 +246,23 @@ Findings:
 - The first shell restart after the layout changed logged `Binding loop detected for property "height"` on `Pill` (IslandWindow.qml:381). Pill geometry was not touched by this change; not investigated.
 
 Not verified live: a real pointer click on a shortcut or the tile (clicks avoided by rule), the unavailable state, light theme.
+
+## Feature pull (0.6.0)
+
+Plan: `docs/plans/2026-12-17-0040-feat-island-feature-pull-plan.md`. Clean-room: rival notches were read for ideas only; no rival source text is in the diff.
+
+| Unit | What | Verified here | Pending owner check |
+|---|---|---|---|
+| U2 | permission socket source and queue | `SocketServer` live-checked on Quickshell 0.3.2 in a throwaway `qs -p` instance (path, one handler per client, line reads, write-back, peer close, stale socket replaced); node tests | card answer reaches a manual client |
+| U3 | `island-claude-hook` + Claude Code plugin | 40+ tests: every failure path prints nothing and exits 0; SO_PEERCRED peer must be the system quickshell (no env override); deadline clamped to 90 s | terminal dialog visible while the hook waits; terminal-first answer; subagent prompt; auto mode; plugin survives `agents sync`; decision schema honored |
+| U4 | permission card | node tests: activity 95, id-bound clicks, 400 ms guard, never force-opens, IPC `act` refuses `permission` | Deny/Allow on a real prompt; fullscreen falls through; card fit |
+| U5 | step feed | Python/JS redaction cross-check; sessionId join never output | live tiles update |
+| U6 | reminder countdown | parser built from the real `omarchy-reminder show --json` format; format boundaries | live countdown, fire, clear |
+| U7 | `island-live` contract | priority ceiling 45, glyph allowlist, no command/URL fields, 0700/0600, symlink refusal | pill shows posted entry |
+| U8 | file shelf | URI parsing, cap 30, 1 h expiry, cardOnly | DropArea on the layer-shell pill; drag-out not built |
+| U9 | opt-in inbox | gate, four ownership states, focus digest, 0600 file | bus-name handover repeated both ways; no duplicates |
+| U10 | KTD10 order | table test reads each source's real priority and checks order through `Activity.layout`; a mutation (reminder 75) fails it | — |
+
+Settings now carries 22 toggles; the grid went from four to six columns to keep the four rows the 380 px card was sized for, and "Allow prompts" became "Prompts". Card fit not checked live.
+
+Decision left to the owner: the inbox keeps up to 100 notifications on disk with no age limit (a 7-day prune was proposed in review, not approved).

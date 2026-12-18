@@ -17,7 +17,8 @@ var GLYPHS = {
   timer: _cp(0xF012C),      // nf-md-check
   bluetooth: _cp(0xF02CB),  // nf-md-headphones
   dnd: _cp(0xF009B),        // nf-md-bell_off
-  mic: _cp(0xF036D)         // nf-md-microphone_off
+  mic: _cp(0xF036D),        // nf-md-microphone_off
+  shelf: _cp(0xF024B)       // nf-md-folder
 }
 
 function initial() {
@@ -79,8 +80,16 @@ function mic(muted) {
   return { kind: "mic", title: "Microphone", detail: muted ? "Muted" : "On", glyph: GLYPHS.mic }
 }
 
+function shelfAdded() {
+  return { kind: "shelf", title: "Added to shelf", detail: "Files kept for an hour", glyph: GLYPHS.shelf }
+}
+
+function filesOnly() {
+  return { kind: "shelf", title: "Files only", detail: "The shelf holds files", glyph: GLYPHS.shelf }
+}
+
 if (typeof module !== "undefined") module.exports = {
   ALERT_MS: ALERT_MS, GLYPHS: GLYPHS, initial: initial, push: push, current: current,
   gate: gate, charging: charging, timerDone: timerDone, bluetooth: bluetooth,
-  dnd: dnd, mic: mic
+  dnd: dnd, mic: mic, shelfAdded: shelfAdded, filesOnly: filesOnly
 }

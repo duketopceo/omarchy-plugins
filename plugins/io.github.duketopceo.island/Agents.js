@@ -1,8 +1,8 @@
 // The Agents page: bin/island-agents output -> ordered rows, labels, and the
 // commands that focus a session's terminal. ES5, no Qt types; node tests load
-// it with require(). Approve/deny is not here (needs a hook socket).
+// it with require().
 
-var ORDER = { needs: 0, working: 1, done: 2, idle: 3 }
+var ORDER = { needs: 0, working: 1, done: 2, idle: 3, unknown: 4 }
 var LABEL = { needs: "needs you", done: "done", working: "working", idle: "idle" }
 var NEEDS = { blocked: true, waiting: true, needs_input: true, awaiting_input: true, permission: true }
 var APPS = {
@@ -16,6 +16,21 @@ function normStatus(status) {
   if (s === "done") return "done"
   if (s === "working" || s === "busy") return "working"
   return "idle"
+}
+
+// Only observed working -> done transitions produce a completion notice.
+function attentionStep(previous, sessions) {
+  var next = {}, needs = 0, completed = 0
+  var list = Array.isArray(sessions) ? sessions : []
+  for (var i = 0; i < list.length; i++) {
+    var x = list[i]
+    if (!x || !x.id || !x.status || x.status === "unknown") continue
+    var s = normStatus(x.status)
+    next[String(x.id)] = s
+    if (s === "needs") needs++
+    if (previous && previous[x.id] === "working" && s === "done") completed++
+  }
+  return { previous: next, needs: needs, completed: completed }
 }
 
 function appName(app) {
@@ -87,20 +102,24 @@ function _terminal(t) {
   return /^[A-Za-z0-9_.:\/@][A-Za-z0-9_.:\/@-]*$/.test(s) ? s : ""
 }
 
-// -> [{ key, source, app, title, where, status, statusLabel, terminal, address, focusable }]
-function rows(data) {
+// -> [{ key, source, app, title, where, status, statusLabel, terminal, address, focusable, steps }]
+// `steps` is the helper's raw step list (untrusted: Steps.lines() redacts it for
+// display); it is [] when opts.steps === false (the Steps setting is off).
+function rows(data, opts) {
+  var withSteps = !(opts && opts.steps === false)
   var list = data && Array.isArray(data.sessions) ? data.sessions : []
   var out = []
   for (var i = 0; i < list.length; i++) {
     var x = list[i]
     if (!x || typeof x !== "object" || !x.id) continue
-    var st = normStatus(x.status)
+    var st = x.status === "unknown" ? "unknown" : normStatus(x.status)
     var address = _address(x.address)
     var terminal = x.source === "herdr" ? _terminal(x.terminal) : ""
     out.push({
       key: String(x.id), source: String(x.source || ""), app: appName(x.app), appKey: appKey(x.app), host: hostOf(x.where), title: String(x.name || ""),
-      where: String(x.where || ""), status: st, statusLabel: LABEL[st], terminal: terminal,
-      address: address, focusable: address !== "" || terminal !== "", idx: i
+      where: String(x.where || ""), status: st, statusLabel: x.status === "unknown" ? "status unknown" : LABEL[st], terminal: terminal,
+      address: address, focusable: address !== "" || terminal !== "", idx: i,
+      steps: withSteps && Array.isArray(x.steps) ? x.steps : []
     })
   }
   out.sort(function (a, b) {
@@ -111,7 +130,7 @@ function rows(data) {
 
 // "1 needs you · 2 working": needs-you first, zero counts dropped.
 function countsText(list) {
-  var c = { needs: 0, done: 0, working: 0, idle: 0 }
+  var c = { needs: 0, done: 0, working: 0, idle: 0, unknown: 0 }
   for (var i = 0; i < (list || []).length; i++) c[list[i].status]++
   var parts = []
   var keys = ["needs", "done", "working"]
@@ -161,6 +180,7 @@ function focusCommands(row) {
 }
 
 if (typeof module !== "undefined") module.exports = {
+  attentionStep: attentionStep,
   normStatus: normStatus, appName: appName, appKey: appKey, iconNames: iconNames, assetCandidates: assetCandidates, isLight: isLight, hostOf: hostOf, rows: rows,
   countsText: countsText, tiles: tiles, pills: pills, initial: initial, focusCommands: focusCommands
 }

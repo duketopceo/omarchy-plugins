@@ -203,6 +203,16 @@ PanelWindow {
   mask: Region { item: hotZone }
 
   // ---- event plumbing ----
+  // A compact click on the pill or bubble showing `activity`. A notification
+  // banner opens the Inbox page; a refused click (fullscreen) must not leave
+  // the next open on Inbox.
+  function clickOpening(activity) {
+    var inbox = !!activity && activity.id === "notification"
+    if (inbox) win.page = "inbox"
+    win.send("click")
+    if (inbox && !win.cardShown) win.page = "home"
+  }
+
   function send(event) {
     var r = Hover.step(win.model, event, win.island ? win.island.settings : null)
     win.model = r.model
@@ -290,6 +300,18 @@ PanelWindow {
       // reads them, so an open card costs nothing per pointer move.
       onPointChanged: if (hovered && win.model.state === "arming")
         win.motion = Intent.add(win.motion, point.position.x, point.position.y, Date.now())
+    }
+
+    // File drops on the pill (KTD12). Accepts any drag over the hot zone and
+    // hands the file:// URLs to the shelf; it never touches the hover model,
+    // so a drop neither opens nor pins the card. Off with the shelf setting.
+    DropArea {
+      anchors.fill: parent
+      enabled: win.island && win.island.settings ? win.island.settings.shelf === true : false
+      onDropped: function(drop) {
+        drop.accept(Qt.CopyAction)
+        if (win.island) win.island.shelfDrop(drop.hasUrls ? drop.urls : [])
+      }
     }
 
     // Window-sized and window-anchored: the visuals animate inside the
@@ -441,7 +463,7 @@ PanelWindow {
         // Card handles its own clicks.
         TapHandler {
           enabled: !win.cardShown
-          onTapped: win.send("click")
+          onTapped: win.clickOpening(win.layout.top)
         }
       }
 
@@ -460,7 +482,7 @@ PanelWindow {
         onClicked: {
           // Seed the held order so the card opens with this activity on top.
           if (win.layout.second) win.hold.ids = [String(win.layout.second.id)]
-          win.send("click")
+          win.clickOpening(win.layout.second)
         }
       }
     }
