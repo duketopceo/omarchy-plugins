@@ -18,6 +18,7 @@ import "Fonts.js" as Fonts
 import "Tokens.js" as Tokens
 import "Motion.js" as Motion
 import "Shape.js" as Outline
+import "Edge.js" as Edge
 
 // One screen's island. The window is fixed at card size plus the Tokens window
 // margin and never resizes. The input mask is the hot zone: a separate, non-animating item whose
@@ -198,6 +199,46 @@ PanelWindow {
     : (Presentation.textOnBlack(Commons.Color.popups.text, Commons.Color.popups.background) === "text"
        ? Commons.Color.popups.text : Commons.Color.popups.background)
 
+  // ---- background blur (KTD9) ----
+  // `glass` lowers the capsule surface alpha to the Edge.js floor so a compositor
+  // blur rule can show through. Cutout screens stay opaque. Island never reads
+  // or writes Hyprland config; the rule is documented in the README.
+  readonly property real surfaceAlpha: Edge.surfaceAlpha(win.island && win.island.settings ? win.island.settings.glass === true : false,
+                                                        win.geom.hasCutout)
+
+  // ---- edge light (KTD10, R20) ----
+  // Edge.js maps the top activity, the working-agent count and the newest alert id
+  // to off, breathe, fill or sweep. Re-evaluated only when one of those inputs
+  // changes (edgeKey), so an off light costs nothing.
+  readonly property bool reduceMotion: Commons.Style.duration(1) === 0
+  readonly property var edgeTimerProgress: win.island ? Edge.timerProgress(win.island.timerModel, win.island.timerNow) : null
+  readonly property var edgeTop: {
+    var top = win.layout.top
+    if (top === null) return null
+    var p = top.id === "timer" ? win.edgeTimerProgress : top.progress
+    return { id: top.id, progress: typeof p === "number" ? Math.round(p * 100) / 100 : undefined }
+  }
+  readonly property int edgeWorking: win.island && win.island.agentCounts ? win.island.agentCounts.working : 0
+  readonly property int edgeAlertId: win.island && win.island.alertModel && win.island.alertModel.current ? win.island.alertModel.current.id : 0
+  readonly property bool edgeEnabled: win.island && win.island.settings ? win.island.settings.edgeLight !== false : true
+  readonly property string edgeKey: (win.edgeTop ? win.edgeTop.id + ":" + win.edgeTop.progress : "-") + "|" + win.edgeWorking + "|" + win.edgeAlertId + "|" + win.edgeEnabled
+  property var edge: ({ mode: "off", progress: 0, alertId: 0 })
+  function refreshEdge() {
+    var r = Edge.step({ top: win.edgeTop, working: win.edgeWorking, alertId: win.edgeAlertId,
+                        prevAlertId: win.edge.alertId, enabled: win.edgeEnabled })
+    win.edge = r
+    if (r.mode === "sweep") sweepEnd.restart()
+  }
+  onEdgeKeyChanged: win.refreshEdge()
+  // A sweep plays once: after it, the same alert id steps to the underlying mode.
+  Timer {
+    id: sweepEnd
+    interval: 700
+    onTriggered: win.refreshEdge()
+  }
+  // Drawn on the compact family (pill, split, alert), never on the open card, and not under fullscreen.
+  readonly property bool edgeVisible: win.edge.mode !== "off" && win.slot !== "card" && !win.fullscreenNow
+
   // ---- one morphing body (KTD5) ----
   // Compact, alert and card are one shape. Its width and height are two springs
   // (Motion.js), stepped by the one FrameAnimation below, which runs only while
@@ -370,7 +411,13 @@ PanelWindow {
     target: win.island
     function onHyprRevisionChanged() { win.refreshFullscreen() }
   }
-  Component.onCompleted: { win.initBody(); win.refreshFullscreen() }
+  Component.onCompleted: {
+    win.initBody()
+    win.refreshFullscreen()
+    // The alert already current when this window starts never sweeps.
+    win.edge = { mode: "off", progress: 0, alertId: win.edgeAlertId }
+    win.refreshEdge()
+  }
   visible: !win.fullscreenNow
 
   mask: Region { item: hotZone }
@@ -530,7 +577,8 @@ PanelWindow {
           preferredRendererType: Shape.CurveRenderer
 
           ShapePath {
-            fillColor: win.bodyNotch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
+            fillColor: win.bodyNotch ? Qt.rgba(0, 0, 0, 1)
+                       : (win.surfaceAlpha < 1 ? Qt.alpha(Commons.Color.popups.background, win.surfaceAlpha) : Commons.Color.popups.background)
             strokeWidth: -1
             Behavior on fillColor { ColorAnimation { duration: Commons.Style.duration(160) } }
             PathSvg { path: outline.fillPath }
@@ -629,6 +677,59 @@ PanelWindow {
           onHoldEnd: win.send("holdEnd")
 
           Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(win.contentOn ? 120 : 90) } }
+        }
+
+        // Edge light (R20): a 2 px line along the body's bottom edge, inside the rim,
+        // between the corner curves. Nothing animates unless breathe or sweep is
+        // showing, and reduce-motion holds every mode still.
+        Item {
+          id: edgeLine
+          readonly property real rim: Commons.Style.normalBorderWidth
+          readonly property real run: Math.max(0, body.width - 2 * Tokens.radius(body.height))
+          x: Tokens.radius(body.height)
+          y: body.height - height - rim - 1
+          width: run
+          height: 2
+          visible: win.edgeVisible
+          clip: true
+
+          Rectangle {
+            id: edgeBar
+            readonly property string m: win.edge.mode
+            property real breatheLevel: 0.35   // animated 0.35 <-> 1 only while breathe shows
+            property real sweepX: 0            // animated 0 -> run - width only while sweep shows
+            property real sweepFade: 0         // reduce-motion sweep: fade in and out in place
+            height: parent.height
+            radius: 1
+            color: m === "sweep" ? Commons.Color.urgent : Commons.Color.accent
+            width: m === "fill" ? edgeLine.run * fillLevel
+                 : (m === "sweep" ? Math.min(edgeLine.run, 12 * 8) : edgeLine.run)
+            x: m === "sweep" && !win.reduceMotion ? sweepX : 0
+            opacity: m === "breathe" ? (win.reduceMotion ? 0.7 : breatheLevel)
+                   : (m === "sweep" && win.reduceMotion ? sweepFade : 1)
+            property real fillLevel: win.edge.progress   // eased with the snap preset; instant under reduce-motion
+            Behavior on fillLevel {
+              enabled: edgeBar.m === "fill" && !win.reduceMotion
+              NumberAnimation { duration: Commons.Style.duration(Math.round(Motion.PRESETS.snap.duration * 1000)) }
+            }
+
+            SequentialAnimation {
+              loops: Animation.Infinite
+              running: edgeBar.m === "breathe" && win.edgeVisible && !win.reduceMotion
+              NumberAnimation { target: edgeBar; property: "breatheLevel"; from: 0.35; to: 1; duration: 1200; easing.type: Easing.InOutSine }
+              NumberAnimation { target: edgeBar; property: "breatheLevel"; from: 1; to: 0.35; duration: 1200; easing.type: Easing.InOutSine }
+            }
+            NumberAnimation {
+              target: edgeBar; property: "sweepX"
+              running: edgeBar.m === "sweep" && win.edgeVisible && !win.reduceMotion
+              from: 0; to: Math.max(0, edgeLine.run - edgeBar.width); duration: 600; easing.type: Easing.InOutQuad
+            }
+            SequentialAnimation {
+              running: edgeBar.m === "sweep" && win.edgeVisible && win.reduceMotion
+              NumberAnimation { target: edgeBar; property: "sweepFade"; from: 0; to: 1; duration: 120 }
+              NumberAnimation { target: edgeBar; property: "sweepFade"; from: 1; to: 0; duration: 120 }
+            }
+          }
         }
 
         // A click on the compact pill opens the card without pinning; the

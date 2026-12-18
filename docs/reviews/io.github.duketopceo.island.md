@@ -266,3 +266,13 @@ Plan: `docs/plans/2026-12-17-0040-feat-island-feature-pull-plan.md`. Clean-room:
 Settings now carries 22 toggles; the grid went from four to six columns to keep the four rows the 380 px card was sized for, and "Allow prompts" became "Prompts". Card fit not checked live.
 
 Decision left to the owner: the inbox keeps up to 100 notifications on disk with no age limit (a 7-day prune was proposed in review, not approved).
+
+## Redesign (0.7.0)
+
+Plan: `docs/plans/2026-12-18-0059-feat-island-ui-redesign-plan.md`. Clean-room: no rival source in the diff.
+
+| Unit | What | Verified here | Pending owner check |
+|---|---|---|---|
+| U8 | edge light (`Edge.js`), background blur alpha, README rule, 0.7.0 bump | node tests of the pure edge mapping and glass alpha; static QML checks (2 px line inside the rim, animation runs only in breathe/sweep while visible, static under reduce-motion, cutout body stays opaque); manifest and release-readiness scripts | edge light breathes while an agent works; blur with the owner's `hl.layer_rule` shows behind the card; no idle CPU with nothing live, breathe under 1% CPU with agents working |
+
+Island never reads or writes Hyprland config; the blur rule is documented in the README only.

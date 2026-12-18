@@ -14,7 +14,55 @@ System, Dayflow, More and Messages as tiles, rings and badges in a proportional 
 shortcuts. 0.6.0 answers Claude Code permission prompts from the card, shows
 each Claude session's latest steps, counts down `omarchy-reminder`, keeps a
 file shelf, offers an opt-in notification inbox, and lets your scripts post
-display-only live activities (see Claude Code hooks and Scripting).
+display-only live activities (see Claude Code hooks and Scripting). 0.7.0 is a
+redesign (see What changed in 0.7.0).
+
+## What changed in 0.7.0
+
+- One shape that morphs: the pill, the alert and the card are the same body, resized by springs.
+- Springs, not fixed-time tweens: an interrupted open or close continues from where it is.
+- Live-first Home: what needs you or is running comes first, quick actions after.
+- Grouped Settings: sections (Activities, Agents, Pages, Appearance) in a scrolling card.
+- One type scale and one shape family across every page.
+- Edge light and background blur, both described below. Edge light is on by default; background blur is off.
+
+### Edge light
+
+A 2 px line along the bottom edge of the compact pill, inside its outline, showing the top
+state. With nothing live it is off and nothing repaints.
+
+| Mode | When | Look |
+|---|---|---|
+| breathe | one or more agents are working | accent line, opacity eases between 0.35 and 1 every 2.4 s |
+| fill | the top activity reports progress (a running timer, or a posted `island-live` entry with `progress`) | accent line, width is the progress |
+| sweep | a new alert arrives, once per alert | an urgent-colour highlight crosses left to right in 0.6 s |
+
+Under reduce-motion breathe is a static line, fill is set instantly and sweep fades in and out in
+place. The `edgeLight` setting (Settings, Appearance) turns it off.
+
+### Background blur
+
+The `glass` setting (Settings, Appearance, "Background blur"; default off) lowers the pill and
+card surface to 78% opacity on screens without a camera cutout, so a compositor blur can show
+through. On a cutout screen the pill stays opaque black so it still fuses with the camera cutout.
+Island only makes the surface translucent: the blur itself is a Hyprland layer rule you add
+yourself. Island never changes Hyprland config. In your Lua config (for example
+`~/.config/hypr/hyprland.lua`):
+
+```lua
+hl.layer_rule({
+  match = { namespace = "^omarchy-island$" },
+  blur = true,
+  ignore_alpha = 0.3,
+})
+```
+
+Then run `hyprctl reload && hyprctl configerrors`. Without the rule the setting only makes the
+surface slightly see-through. To undo, remove the rule and turn the setting off.
+
+Pending owner checks for 0.7.0 (live desktop, not verified here): the edge light breathes while
+an agent works; background blur with your rule shows blur behind the card; with nothing live,
+Island uses no idle CPU in `top`, and with agents working the breathe loop stays under 1% CPU.
 
 ## Pages
 
