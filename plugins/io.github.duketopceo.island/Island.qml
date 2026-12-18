@@ -434,6 +434,17 @@ Item {
   readonly property var agentRows: root.settings.agents === true ? Agents.rows(agentsSrc.data, {steps: root.settings.steps === true}) : []
   // Home's one-line agent summary, e.g. "1 needs you · 2 working".
   readonly property string agentsSummary: Agents.countsText(root.agentRows)
+  // Home (Home.js) reads these: agent counts by status with the summary text, and
+  // unread notifications (0 unless the Island owns them, so Home never offers Inbox then).
+  readonly property var agentCounts: {
+    var c = { needs: 0, working: 0, done: 0, idle: 0, text: root.agentsSummary }
+    for (var i = 0; i < root.agentRows.length; i++) {
+      var st = root.agentRows[i].status
+      if (c[st] !== undefined && st !== "text") c[st]++
+    }
+    return c
+  }
+  readonly property int unreadCount: root.notifOwned ? Notifs.unreadCount(notifs.model) : 0
   function focusAgent(row) {
     var cmds = Agents.focusCommands(row)
     for (var i = 0; i < cmds.length; i++) Quickshell.execDetached(cmds[i])
