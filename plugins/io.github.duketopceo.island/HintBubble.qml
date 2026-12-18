@@ -30,7 +30,7 @@ Rectangle {
     property: "opacity"
     from: 0
     to: 1
-    duration: Commons.Style.duration(Motion.preset("snap").duration * 1000)
+    duration: Commons.Style.duration(Motion.SNAP_MS)
   }
 
   Txt {

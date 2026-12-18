@@ -5,15 +5,15 @@ import "Tokens.js" as Tokens
 // The card's type roles (DESIGN.md "Type scale"; sizes, weights and colours come
 // from Tokens.typeRoles, never from here).
 //   display  one big number per tile (a ring's percentage)
-//   title    a page's title line, a track title ("heading" is the old name)
+//   title    a page's title line, a track title
 //   body     names and values
 //   label    body size, semibold: section headers, button and chip text
 //   caption  body size, secondary colour: summaries, tile captions
 //   pill, pillCaption   the compact pill's smaller sizes only
 // Secondary text is never an opacity-dimmed foreground: caption ink is
 // Color.muted when it reads on the surface, else the text colour blended toward
-// the surface just far enough to (Tokens.captionColor), computed once per theme
-// change. `muted` gives any role the caption ink (muted chats, disabled rows).
+// the surface just far enough to (Tokens.captionColor), computed per instance and
+// re-evaluated when the theme changes. `muted` gives any role the caption ink (muted chats, disabled rows).
 // `numeric` turns on tabular figures so a changing number does not jiggle.
 // One line by default, elided; set `wrap` for a wrapped note. The typeface
 // comes from Face.qml (Fonts.js), never from here.
@@ -25,7 +25,7 @@ Face {
   property bool wrap: false
   property bool numeric: false
 
-  readonly property var role: Tokens.typeRoles[t.kind === "heading" ? "title" : t.kind] || Tokens.typeRoles.body
+  readonly property var role: Tokens.typeRoles[t.kind] || Tokens.typeRoles.body
   readonly property color captionInk: {
     var m = Commons.Color.muted, x = Commons.Color.popups.text, s = Commons.Color.popups.background
     var c = Tokens.captionColor([m.r, m.g, m.b], [x.r, x.g, x.b], [s.r, s.g, s.b])

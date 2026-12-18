@@ -51,7 +51,7 @@ Item {
     id: visual
     anchors.fill: parent
     scale: btn.look.scale
-    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(Motion.preset("snap").duration * 1000) } }
+    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(Motion.SNAP_MS) } }
 
     Rectangle {
       id: plate

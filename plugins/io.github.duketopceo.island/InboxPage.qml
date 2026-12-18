@@ -29,21 +29,6 @@ Item {
     return page.headH + page.gap + n * page.rowH + (n - 1) * page.gap
   }
 
-  // One small glyph control with a hover hint.
-  component Action: HoverButton {
-    id: act
-    property string glyph: ""
-    filled: true
-    width: Commons.Style.spacing.controlHeight
-    height: width
-    Txt {
-      icon: true
-      anchors.centerIn: parent
-      width: implicitWidth
-      text: act.glyph
-    }
-  }
-
   Column {
     anchors.fill: parent
     spacing: page.gap
@@ -133,14 +118,14 @@ Item {
           spacing: Commons.Style.spacing.md
 
           // Only when the sender declared a default action.
-          Action {
+          GlyphButton {
             visible: cell.modelData.hasDefault === true
             width: visible ? Commons.Style.spacing.controlHeight : 0
             glyph: Glyphs.GLYPHS.open
             hint: "Open"
             onClicked: if (page.island) page.island.notifInvoke(cell.modelData.id)
           }
-          Action {
+          GlyphButton {
             glyph: Glyphs.GLYPHS.cancel
             hint: "Dismiss"
             onClicked: if (page.island) page.island.notifDismiss(cell.modelData.id)

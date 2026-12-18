@@ -59,4 +59,4 @@ def test_plate_uses_normal_fill_and_plate_radius():
 
 def test_hint_bubble_fades_in_with_snap_preset():
     h = code("HintBubble")
-    assert 'Motion.preset("snap")' in h and "opacity" in h
+    assert "Motion.SNAP_MS" in h and "opacity" in h

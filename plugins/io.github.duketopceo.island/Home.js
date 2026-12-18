@@ -71,14 +71,11 @@ function compose(input) {
   var live = _live(inp.layout)
 
   var hero
-  var heroId = ""
   var idle = false
   if (live.length > 0) {
     hero = _item(live[0], agents, dayflow)
-    heroId = hero.id
   } else if (unread > 0) {
     hero = { kind: "unread", id: "unread", glyph: "", title: unread + " unread", detail: "", action: "inbox", count: unread }
-    heroId = "unread"
   } else {
     idle = true
     hero = {
@@ -100,17 +97,17 @@ function compose(input) {
     // Needs the owner, not the hero: first.
     for (var i = 0; i < live.length; i++) {
       var a = live[i]
-      if (String(a.id) === heroId) continue
+      if (String(a.id) === hero.id) continue
       if (a.id === "agent-attention") add(_item(a, agents, dayflow))
       else if (a.id === "permission") add({ kind: "permission", id: "permission", glyph: a.glyph || "", title: a.card || a.text || "", detail: "", action: "", activity: a })
     }
-    if (unread > 0 && heroId !== "unread") {
+    if (unread > 0 && hero.id !== "unread") {
       add({ kind: "unread", id: "unread", glyph: "", title: "Inbox", detail: unread + " unread", action: "inbox", count: unread })
     }
     for (var m = 0; m < live.length; m++) {
-      if (live[m].id === "media" && heroId !== "media") add(_item(live[m], agents, dayflow))
+      if (live[m].id === "media" && hero.id !== "media") add(_item(live[m], agents, dayflow))
     }
-    if (agenda.length > 0 && heroId !== "calendar") {
+    if (agenda.length > 0 && hero.id !== "calendar") {
       add({ kind: "agenda", id: "agenda", glyph: "", title: "Up next", detail: "", action: dayflow ? "dayflow" : "", items: agenda })
     }
     if (glance.length > 0) add({ kind: "glance", id: "glance", glyph: "", title: "Glance", detail: "", action: "", rows: glance })
@@ -119,7 +116,7 @@ function compose(input) {
   var rows = []
   for (var r = 0; r < live.length; r++) {
     var id = String(live[r].id)
-    if (id === heroId || tiled[id]) continue
+    if (id === hero.id || tiled[id]) continue
     if (id === "calendar" && agenda.length > 0 && tiles.some(function (t) { return t.kind === "agenda" })) continue
     rows.push(_item(live[r], agents, dayflow))
   }

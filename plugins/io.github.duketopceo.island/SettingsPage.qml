@@ -138,7 +138,7 @@ Item {
       id: wheelAnim
       target: flick
       property: "contentY"
-      duration: Commons.Style.duration(Motion.preset("snap").duration * 1000)
+      duration: Commons.Style.duration(Motion.SNAP_MS)
       easing.type: Easing.OutCubic
     }
 

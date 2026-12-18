@@ -24,21 +24,6 @@ Item {
     return n * page.rowH + (n - 1) * page.gap
   }
 
-  // One small glyph control with a hover hint.
-  component Action: HoverButton {
-    id: act
-    property string glyph: ""
-    filled: true
-    width: Commons.Style.spacing.controlHeight
-    height: width
-    Txt {
-      icon: true
-      anchors.centerIn: parent
-      width: implicitWidth
-      text: act.glyph
-    }
-  }
-
   Column {
     width: parent.width
     spacing: page.gap
@@ -75,22 +60,22 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           spacing: Commons.Style.spacing.md
 
-          Action {
+          GlyphButton {
             glyph: Glyphs.GLYPHS.open
             hint: "Open"
             onClicked: if (page.island) page.island.shelfOpen(cell.modelData.path)
           }
-          Action {
+          GlyphButton {
             glyph: Glyphs.GLYPHS.folder
             hint: "Show in folder"
             onClicked: if (page.island) page.island.shelfShow(cell.modelData.path)
           }
-          Action {
+          GlyphButton {
             glyph: Glyphs.GLYPHS.copy
             hint: "Copy path"
             onClicked: if (page.island) page.island.shelfCopy(cell.modelData.path)
           }
-          Action {
+          GlyphButton {
             glyph: Glyphs.GLYPHS.cancel
             hint: "Remove"
             onClicked: if (page.island) page.island.shelfRemove(cell.modelData.path)

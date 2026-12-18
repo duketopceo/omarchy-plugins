@@ -61,6 +61,12 @@ def test_every_key_exists_in_settings_defaults():
         assert isinstance(defaults[k], bool), k
 
 
+def test_off_by_default_is_exactly_the_false_defaults_among_grouped_keys():
+    defaults = node("Settings.js", "M.DEFAULTS")
+    off = node("SettingsGroups.js", "M.OFF_BY_DEFAULT")
+    assert {k for k in off if off[k]} == {k for k in all_keys() if defaults[k] is False}
+
+
 def test_new_defaults():
     d = node("Settings.js", "M.DEFAULTS")
     assert d["edgeLight"] is True and d["glass"] is False

@@ -14,6 +14,8 @@ var PRESETS = {
   snap:   { duration: 0.2,  bounce: 0 }       // crossfade, press-scale release
 }
 
+var SNAP_MS = Math.round(PRESETS.snap.duration * 1000)   // snap crossfade length in ms
+
 var SETTLE_EPS = 0.25        // px: settled when within this of target and moving under this per frame
 var FRAME_S = 1 / 120        // frame the velocity test is measured over
 var NEAR_PX = 4              // within 4 px of target ...
@@ -85,7 +87,7 @@ function reduced(from, to, elapsed, scale) {
 
 if (typeof module !== "undefined") {
   module.exports = {
-    PRESETS: PRESETS, SETTLE_EPS: SETTLE_EPS, FRAME_S: FRAME_S, NEAR_PX: NEAR_PX, NEAR_V: NEAR_V, REDUCED_S: REDUCED_S,
+    PRESETS: PRESETS, SNAP_MS: SNAP_MS, SETTLE_EPS: SETTLE_EPS, FRAME_S: FRAME_S, NEAR_PX: NEAR_PX, NEAR_V: NEAR_V, REDUCED_S: REDUCED_S,
     preset: preset, step: step, retarget: retarget, settled: settled, nearSettled: nearSettled,
     maxOvershoot: maxOvershoot, reduced: reduced
   }

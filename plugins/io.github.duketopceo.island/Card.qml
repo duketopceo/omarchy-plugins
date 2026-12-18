@@ -30,8 +30,6 @@ Item {
   property bool pinned: false
   // The Island root: sources, settings, actions.
   property var island: null
-  // Activity.layout() for this window: { top, second, rows, held }.
-  property var layout: null
   // Media accent from the album art, or the theme accent.
   property color tint: Commons.Color.accent
   // The pill row above the card and the tallest the card may be, from the window.
@@ -51,9 +49,8 @@ Item {
   readonly property int rowHeight: Commons.Style.space(24)
   readonly property color textColor: Commons.Color.popups.text
 
-  readonly property int snapMs: Math.round(Motion.PRESETS.snap.duration * 1000)
   // Fade in over 120 ms (the reveal); the outgoing page leaves at the snap preset.
-  function fadeFor(id) { return Commons.Style.duration(card.shownPage === id ? 120 : card.snapMs) }
+  function fadeFor(id) { return Commons.Style.duration(card.shownPage === id ? 120 : Motion.SNAP_MS) }
 
   function pageItem(id) {
     switch (id) {
@@ -156,7 +153,6 @@ Item {
       height: parent.height
       island: card.island
       now: card.now
-      layout: card.layout
       maxRows: card.maxRows
       onAct: function(id, action) { card.act(id, action, 0) }
       onOpenPage: function(id) { card.open(id) }

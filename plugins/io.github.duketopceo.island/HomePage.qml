@@ -23,9 +23,6 @@ Item {
 
   property var island: null
   property date now: new Date()
-  // The window's Activity.layout() (held slots). Home ranks its own plain
-  // layout from island.activities instead; this stays for the Card's binding.
-  property var layout: null
   // Rows the window committed to when the card opened.
   property int maxRows: 0
 
@@ -39,6 +36,18 @@ Item {
   readonly property int tilePad: Commons.Style.spacing.xl
   readonly property int keyH: Commons.Style.space(28)
   readonly property int linkH: Math.ceil(Commons.Style.font.bodySmall * 1.9)
+
+  // The "Join" pill for a meeting link; the call site sets url, island and height.
+  component JoinLink: HoverButton {
+    id: link
+    property string url: ""
+    property var island: null
+    hint: "Join meeting"
+    width: linkText.implicitWidth + Commons.Style.spacing.lg
+    radius: height / 2
+    onClicked: link.island.joinMeeting(link.url)
+    Label { id: linkText; anchors.centerIn: parent; width: implicitWidth; text: "Join"; color: Commons.Color.accent }
+  }
 
   // Plain priority order, no held slots (KTD6).
   readonly property var plain: Activity.layout(page.island ? page.island.activities : [], [], false,
@@ -190,14 +199,11 @@ Item {
         width: parent.width
         text: hc.kind === "idle" && hc.hero.next ? "Next: " + hc.hero.next.title + "  " + hc.hero.next.time : ""
       }
-      HoverButton {
+      JoinLink {
         visible: hc.kind === "idle" && hc.hero.next !== null && hc.hero.next.url !== ""
-        hint: "Join meeting"
-        width: idleJoin.implicitWidth + Commons.Style.spacing.lg
+        island: page.island
+        url: hc.hero.next ? hc.hero.next.url : ""
         height: page.linkH
-        radius: height / 2
-        onClicked: page.island.joinMeeting(hc.hero.next.url)
-        Label { id: idleJoin; anchors.centerIn: parent; width: implicitWidth; text: "Join"; color: Commons.Color.accent }
       }
     }
     Caption {
@@ -277,14 +283,14 @@ Item {
         hero: page.heroA
         opacity: page.flip ? 0 : 1
         enabled: !page.flip
-        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(Motion.preset("snap").duration * 1000) } }
+        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(Motion.SNAP_MS) } }
       }
       HeroContent {
         anchors.fill: parent
         hero: page.heroB
         opacity: page.flip ? 1 : 0
         enabled: page.flip
-        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(Motion.preset("snap").duration * 1000) } }
+        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(Motion.SNAP_MS) } }
       }
     }
 
@@ -366,17 +372,14 @@ Item {
                   anchors.verticalCenter: parent.verticalCenter
                   text: ev.modelData.title
                 }
-                HoverButton {
+                JoinLink {
                   id: join
                   visible: ev.modelData.url !== ""
-                  hint: "Join meeting"
+                  island: page.island
+                  url: ev.modelData.url
                   anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
-                  width: joinText.implicitWidth + Commons.Style.spacing.lg
                   height: page.linkH
-                  radius: height / 2
-                  onClicked: page.island.joinMeeting(ev.modelData.url)
-                  Label { id: joinText; anchors.centerIn: parent; width: implicitWidth; text: "Join"; color: Commons.Color.accent }
                 }
               }
             }

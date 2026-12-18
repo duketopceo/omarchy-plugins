@@ -151,7 +151,7 @@ def test_homepage_renders_from_compose_and_has_no_empty_tiles():
 
 
 def test_homepage_hero_crossfades_under_snap_preset_and_never_answers_permissions():
-    assert 'Motion.preset("snap")' in HOME_QML
+    assert "Motion.SNAP_MS" in HOME_QML
     assert "permission.answer" not in HOME_QML and "permissionAnswer" not in HOME_QML
 
 

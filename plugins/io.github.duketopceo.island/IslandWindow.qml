@@ -286,7 +286,6 @@ PanelWindow {
     win.bodyH = w.h
   }
 
-  function snapMs() { return Math.round(Motion.PRESETS.snap.duration * 1000) }
 
   // Wait `ms`, then run the spring (the content-out step before a close, the
   // old page out before a shrink).
@@ -318,7 +317,7 @@ PanelWindow {
       return
     } else if (win.shrinkHold) {
       win.shrinkHold = false
-      win.waitThen(w, "resize", win.snapMs())
+      win.waitThen(w, "resize", Motion.SNAP_MS)
       return
     } else {
       name = win.contentOn ? "resize" : win.spring.preset.name
@@ -329,7 +328,7 @@ PanelWindow {
   function startBody(w, name) {
     var st = win.spring
     win.bodySlot = w.slot
-    if (Commons.Style.duration(1) === 0) {
+    if (win.reduceMotion) {
       // Reduce motion: an instant set, nothing drawn in between.
       win.spring = { w: { x: w.w, v: 0, target: w.w }, h: { x: w.h, v: 0, target: w.h }, preset: st.preset }
       win.bodyW = w.w
@@ -558,6 +557,7 @@ PanelWindow {
         y: win.topInset
         width: win.bodyW
         height: win.bodyH
+        readonly property real cornerR: Tokens.radius(body.height)
 
         // Reads the track art's colors; hidden under the background below.
         ArtTint {
@@ -570,9 +570,10 @@ PanelWindow {
         // screen's compact pill so it merges with the camera cutout (KTD4).
         Shape {
           id: outline
-          readonly property var g: Outline.build(body.width, body.height, Tokens.radius(body.height),
+          readonly property var g: Outline.build(body.width, body.height, body.cornerR,
                                                  Tokens.EAR_MAX, win.geom.hasCutout)
           readonly property string fillPath: Outline.svg(outline.g.fill)
+          readonly property string rimPath: win.geom.hasCutout ? Outline.svg(outline.g.rim) : outline.fillPath
           x: -outline.g.inset
           preferredRendererType: Shape.CurveRenderer
 
@@ -587,7 +588,7 @@ PanelWindow {
             fillColor: "transparent"
             strokeColor: Commons.Color.popups.border
             strokeWidth: win.bodyNotch ? -1 : Commons.Style.normalBorderWidth
-            PathSvg { path: Outline.svg(outline.g.rim) }
+            PathSvg { path: outline.rimPath }
           }
         }
 
@@ -667,7 +668,6 @@ PanelWindow {
           moreList: win.chips.more
           pinned: win.model.pinned
           island: win.island
-          layout: win.layout
           tint: win.mediaTint
           onAct: function(id, action, value) { if (win.island) win.island.act(id, action, value) }
           onPageSelected: function(id) { win.page = id }
@@ -685,11 +685,12 @@ PanelWindow {
         Item {
           id: edgeLine
           readonly property real rim: Commons.Style.normalBorderWidth
-          readonly property real run: Math.max(0, body.width - 2 * Tokens.radius(body.height))
-          x: Tokens.radius(body.height)
+          readonly property real run: Math.max(0, body.width - 2 * body.cornerR)
+          readonly property real sweepLen: 96   // sweep segment length in px (12 * 8)
+          x: body.cornerR
           y: body.height - height - rim - 1
           width: run
-          height: 2
+          height: Tokens.EDGE_LIGHT_H
           visible: win.edgeVisible
           clip: true
 
@@ -703,14 +704,14 @@ PanelWindow {
             radius: 1
             color: m === "sweep" ? Commons.Color.urgent : Commons.Color.accent
             width: m === "fill" ? edgeLine.run * fillLevel
-                 : (m === "sweep" ? Math.min(edgeLine.run, 12 * 8) : edgeLine.run)
+                 : (m === "sweep" ? Math.min(edgeLine.run, edgeLine.sweepLen) : edgeLine.run)
             x: m === "sweep" && !win.reduceMotion ? sweepX : 0
             opacity: m === "breathe" ? (win.reduceMotion ? 0.7 : breatheLevel)
                    : (m === "sweep" && win.reduceMotion ? sweepFade : 1)
             property real fillLevel: win.edge.progress   // eased with the snap preset; instant under reduce-motion
             Behavior on fillLevel {
               enabled: edgeBar.m === "fill" && !win.reduceMotion
-              NumberAnimation { duration: Commons.Style.duration(Math.round(Motion.PRESETS.snap.duration * 1000)) }
+              NumberAnimation { duration: Commons.Style.duration(Motion.SNAP_MS) }
             }
 
             SequentialAnimation {
