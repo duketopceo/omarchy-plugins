@@ -2,6 +2,7 @@ import QtQuick 6.11
 import qs.Commons as Commons
 import "More.js" as More
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // Messages: Blip's unread chats as tiles in two columns: an avatar circle
 // (initials, or a person glyph for a chat with no name), the chat name and an
@@ -21,11 +22,12 @@ Item {
   readonly property int maxList: 6
   readonly property int gap: Commons.Style.spacing.lg
   readonly property int rowH: Commons.Style.spacing.controlHeight
-  readonly property int tileH: Commons.Style.space(52)
+  readonly property int tileH: Tokens.tileHeight(2)
 
   function count() { return Math.min(page.maxList, page.rows.length) }
   function heightFor(n) {
-    var r = Math.ceil(Math.max(1, n) / page.cols)
+    if (n <= 0) return page.rowH + page.gap + Tokens.tileHeight(3)
+    var r = Math.ceil(n / page.cols)
     return page.rowH + page.gap + r * page.tileH + (r - 1) * page.gap
   }
 
@@ -49,7 +51,7 @@ Item {
         id: openBlip
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
-        outlined: true
+        filled: true
         radius: height / 2
         width: openRow.implicitWidth + Commons.Style.spacing.huge * 2
         height: page.rowH
@@ -94,25 +96,24 @@ Item {
           height: page.tileH
 
           Plate {
+            id: plate
             anchors.fill: parent
-            opacity: cell.muted ? 0.6 : 1
           }
 
           HoverButton {
             anchors.fill: parent
             hint: "Open this chat in Blip"
-            radius: Commons.Style.cornerRadius + Commons.Style.spacing.xxl
+            radius: plate.radius
             onClicked: if (page.island) page.island.openBlipChat(cell.modelData.chat)
 
             Rectangle {
               id: avatar
-              width: Commons.Style.space(34)
+              width: Tokens.spacing.control
               height: width
               radius: width / 2
               x: Commons.Style.spacing.xl
               anchors.verticalCenter: parent.verticalCenter
-              color: Qt.alpha(Commons.Color.popups.text, 0.12)
-              opacity: cell.muted ? 0.6 : 1
+              color: Qt.alpha(Commons.Color.popups.text, Commons.Style.hoverFillAlpha)
 
               Txt {
                 anchors.centerIn: parent
@@ -125,7 +126,7 @@ Item {
                 icon: true
                 anchors.centerIn: parent
                 width: implicitWidth
-                font.pixelSize: Commons.Style.font.heading
+                font.pixelSize: Commons.Style.font.icon
                 visible: cell.modelData.initials === ""
                 text: Glyphs.GLYPHS.person
               }
@@ -157,8 +158,10 @@ Item {
     EmptyNote {
       visible: page.rows.length === 0
       width: parent.width
-      height: page.tileH
+      height: Tokens.tileHeight(3)
+      glyph: Glyphs.GLYPHS.message
       text: "All caught up"
+      hint: "Unread Blip chats show here"
     }
   }
 }

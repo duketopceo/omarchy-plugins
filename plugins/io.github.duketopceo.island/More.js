@@ -22,14 +22,19 @@ function notificationCenterAvailable(shellText, manifestExists, islandOwns) {
 
 function notificationCenterArgv() { return ["omarchy-shell", "jankeesvw.notification-center", "toggle"] }
 
+// nf-md-update (U+F06B0) and nf-md-download (U+F01DA), the same values as Glyphs.GLYPHS.update
+// and .download (pinned by tests/test_island_glyphs.py).
+var UPDATE_GLYPH = String.fromCharCode(0xDB81, 0xDEB0)
+var DOWNLOAD_GLYPH = String.fromCharCode(0xDB80, 0xDDDA)
+
 // Partial files recently written indicate activity, but do not expose a total.
 function transferActivity(data) {
   if (!data) return null
-  if (data.update === true) return {id: "update", active: true, priority: 55, text: "Updating Omarchy", glyph: "↑", card: "Omarchy update running"}
+  if (data.update === true) return {id: "update", active: true, priority: 55, text: "Updating Omarchy", glyph: UPDATE_GLYPH, card: "Omarchy update running"}
   var d = data.downloads || {}, count = Math.floor(Number(d.count) || 0), bytes = Math.max(0, Number(d.bytes) || 0)
   if (count < 1) return null
   var text = count + (count === 1 ? " download recently active" : " downloads recently active")
-  return {id: "downloads", active: true, priority: 50, text: text, glyph: "↓", card: text + " · " + (bytes / 1048576).toFixed(1) + " MiB received"}
+  return {id: "downloads", active: true, priority: 50, text: text, glyph: DOWNLOAD_GLYPH, card: text + " · " + (bytes / 1048576).toFixed(1) + " MiB received"}
 }
 
 function transferActivities(data) {

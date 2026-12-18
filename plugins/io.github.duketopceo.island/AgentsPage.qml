@@ -4,6 +4,7 @@ import qs.Commons as Commons
 import "Agents.js" as Agents
 import "Steps.js" as Steps
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // Agents: herdr and Claude Code sessions as a grid of tiles, the ones that
 // need Luke first (Agents.js orders and collapses them). Each tile shows the
@@ -28,7 +29,7 @@ Item {
   readonly property int cols: 3
   readonly property int cap: 6
   readonly property int gap: Commons.Style.spacing.lg
-  readonly property int tileH: Commons.Style.space(64)
+  readonly property int tileH: Tokens.tileHeight(2)
   readonly property int headerH: Commons.Style.space(22)
   readonly property var rows: page.island ? page.island.agentRows : []
   readonly property var pills: Agents.pills(page.rows)
@@ -61,7 +62,7 @@ Item {
 
   function count() { return page.keys.length }
   function heightFor(n) {
-    if (n <= 0) return page.tileH
+    if (n <= 0) return Tokens.tileHeight(3)
     var r = Math.ceil(n / page.cols)
     return page.headerH + page.gap + r * page.tileH + (r - 1) * page.gap + (page.lead ? page.gap + page.stripH : 0)
   }
@@ -175,7 +176,7 @@ Item {
       Tag {
         visible: page.pills.length === 0
         dim: true
-        tone: Qt.alpha(Commons.Color.popups.text, 0.4)
+        tone: Commons.Color.muted
         text: page.rows.length + (page.rows.length === 1 ? " idle agent" : " idle agents")
       }
     }
@@ -200,8 +201,8 @@ Item {
           height: page.tileH
 
           Plate {
+            id: plate
             anchors.fill: parent
-            opacity: cell.isMore ? 0.5 : (cell.status === "idle" ? 0.7 : 1)
           }
 
           // Only a tile with a window or terminal to focus is a button; the
@@ -211,7 +212,7 @@ Item {
             z: 1
             visible: cell.row !== null && cell.row.focusable
             hint: cell.row && cell.row.status === "needs" ? "Needs you. Focus this session" : "Focus this session's terminal"
-            radius: Commons.Style.cornerRadius + Commons.Style.spacing.xxl
+            radius: plate.radius
             onClicked: if (page.island && cell.row) page.island.focusAgent(cell.row)
           }
 
@@ -229,7 +230,6 @@ Item {
               height: width
               app: cell.row ? cell.row.appKey : ""
               letter: cell.row ? Agents.initial(cell.row.app) : ""
-              opacity: cell.status === "idle" ? 0.6 : 1
             }
             Column {
               visible: !cell.isMore
@@ -242,9 +242,8 @@ Item {
 
               Txt {
                 width: parent.width
-                kind: "heading"
-                font.pixelSize: Commons.Style.font.title
-                opacity: cell.status === "idle" ? 0.6 : 1
+                kind: "title"
+                muted: cell.status === "idle"
                 text: cell.row ? cell.row.title : ""
               }
               Txt {
@@ -269,8 +268,8 @@ Item {
               visible: cell.isMore
               anchors.centerIn: parent
               width: implicitWidth
-              kind: "heading"
-              opacity: 0.6
+              kind: "title"
+              muted: true
               text: page.more ? page.more.label : ""
             }
           }
@@ -313,7 +312,9 @@ Item {
   EmptyNote {
     visible: page.keys.length === 0
     width: parent.width
-    height: page.tileH
+    height: Tokens.tileHeight(3)
+    glyph: Glyphs.GLYPHS.cpu
     text: "No agent sessions"
+    hint: "Claude Code and herdr sessions show here"
   }
 }

@@ -1,5 +1,6 @@
 import QtQuick 6.11
 import qs.Commons as Commons
+import "Glyphs.js" as Glyphs
 
 // Music: the Now Playing view from 0.3.1 (header line, then the media block
 // with art, scrubber and controls), unchanged except that it is its own page.
@@ -51,7 +52,9 @@ Item {
       visible: page.activity === null
       width: parent.width
       height: mediaBlock.implicitHeight
+      glyph: Glyphs.GLYPHS.music
       text: "Nothing playing"
+      hint: "Start a player and it appears here"
     }
   }
 }

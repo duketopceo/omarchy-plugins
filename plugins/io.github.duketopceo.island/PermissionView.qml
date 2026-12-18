@@ -6,7 +6,7 @@ import "Permission.js" as Permission
 // The queue head only: tool, what it will do (plain text, already capped by
 // Permission.normalize), the session folder, "1 of N", then Deny and Allow.
 // Deny sits at the left edge and Allow at the right, so they are never adjacent;
-// Allow alone is filled. A click answers the DISPLAYED request id, and is ignored
+// Allow alone is selected. A click answers the DISPLAYED request id, and is ignored
 // for Permission.GUARD_MS after that request first renders or changes, so a click
 // aimed at the previous request or the page underneath cannot answer this one.
 Item {
@@ -60,7 +60,7 @@ Item {
         anchors.left: parent.left
         anchors.right: count.left
         anchors.rightMargin: Commons.Style.spacing.md
-        kind: "heading"
+        kind: "title"
         text: view.request ? "Claude wants to use " + view.request.tool : ""
       }
       Txt {
@@ -96,10 +96,10 @@ Item {
     anchors.bottom: parent.bottom
     width: Math.max(Commons.Style.space(96), (parent.width - Commons.Style.spacing.huge * 4) / 3)
     height: Commons.Style.spacing.controlHeight
-    outlined: true
+    filled: true
     hint: "Deny this request"
     onClicked: view.answer("deny")
-    Txt { anchors.centerIn: parent; text: "Deny" }
+    Txt { anchors.centerIn: parent; kind: "label"; text: "Deny" }
   }
 
   HoverButton {
@@ -111,6 +111,6 @@ Item {
     selected: true
     hint: "Allow this request"
     onClicked: view.answer("allow")
-    Txt { anchors.centerIn: parent; text: "Allow"; color: Commons.Color.menu.selectedText }
+    Txt { anchors.centerIn: parent; kind: "label"; text: "Allow"; color: Commons.Color.menu.selectedText }
   }
 }

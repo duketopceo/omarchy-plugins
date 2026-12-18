@@ -1,6 +1,7 @@
 import QtQuick 6.11
 import qs.Commons as Commons
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // System: three rings (Battery, CPU, Memory) with the percentage in the
 // middle and a one-word caption, a row of chips (network, Tailscale, fan) and
@@ -22,8 +23,8 @@ Item {
 
   readonly property int gap: Commons.Style.spacing.lg
   readonly property int rowH: Commons.Style.spacing.controlHeight
-  readonly property int ringTileH: Commons.Style.space(128)
-  readonly property int ringSize: Commons.Style.space(80)
+  readonly property int ringTileH: Tokens.tileHeight(3)
+  readonly property int ringSize: Commons.Style.space(68)
 
   function count() { return page.rings.length > 0 ? 1 : 0 }
   function heightFor(n) {
@@ -49,7 +50,7 @@ Item {
       height: width
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.top: parent.top
-      anchors.topMargin: Commons.Style.spacing.xl
+      anchors.topMargin: Commons.Style.spacing.sm
       level: tile.modelData.level
       tone: tile.modelData.tone === "urgent" ? Commons.Color.urgent : Commons.Color.accent
 
@@ -59,7 +60,6 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.16
         width: implicitWidth
-        opacity: 1
         color: Commons.Color.accent
         text: Glyphs.GLYPHS.bolt
       }
@@ -68,7 +68,6 @@ Item {
         anchors.verticalCenterOffset: tile.modelData.charging ? Commons.Style.spacing.md : 0
         width: implicitWidth
         kind: "display"
-        font.pixelSize: Commons.Style.font.title + Commons.Style.spacing.md
         numeric: true
         text: tile.modelData.pct + "%"
       }
@@ -115,13 +114,13 @@ Item {
         Txt {
           icon: true
           anchors.verticalCenter: parent.verticalCenter
-          opacity: chip.modelData.on ? 1 : 0.45
+          muted: !chip.modelData.on
           text: Glyphs.GLYPHS[chip.modelData.icon]
         }
         Txt {
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(implicitWidth, Commons.Style.space(190))
-          opacity: chip.modelData.on ? 1 : 0.55
+          muted: !chip.modelData.on
           text: chip.modelData.text
         }
       }
@@ -131,8 +130,10 @@ Item {
   EmptyNote {
     visible: page.rings.length === 0
     width: parent.width
-    height: page.rowH
+    height: page.ringTileH
+    glyph: Glyphs.GLYPHS.speed
     text: "Reading system state"
+    hint: "The helper has not answered yet"
   }
 
   Column {

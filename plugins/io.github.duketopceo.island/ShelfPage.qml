@@ -1,11 +1,12 @@
 import QtQuick 6.11
 import qs.Commons as Commons
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // Shelf: the files dropped on the pill, newest first, as many as fit the
 // card's fixed height. Each row is the file name over its folder, with open,
 // show in folder, copy path and remove. The shelf holds references only; it
-// empties itself after an hour (Shelf.js). Empty, one centered line.
+// empties itself after an hour (Shelf.js). Empty, the empty state.
 Item {
   id: page
 
@@ -14,23 +15,22 @@ Item {
 
   readonly property int cap: 4
   readonly property int gap: Commons.Style.spacing.lg
-  readonly property int rowH: Commons.Style.space(40)
-  readonly property int headH: Commons.Style.spacing.controlHeight
+  readonly property int rowH: Tokens.tileHeight(2)
   readonly property var rows: page.island ? page.island.shelfRows : []
 
   function count() { return Math.min(page.cap, page.rows.length) }
   function heightFor(n) {
-    if (n <= 0) return page.headH + page.gap
-    return page.headH + page.gap + n * page.rowH + (n - 1) * page.gap
+    if (n <= 0) return Tokens.tileHeight(3)
+    return n * page.rowH + (n - 1) * page.gap
   }
 
   // One small glyph control with a hover hint.
   component Action: HoverButton {
     id: act
     property string glyph: ""
-    width: page.rowH - Commons.Style.spacing.lg
+    filled: true
+    width: Commons.Style.spacing.controlHeight
     height: width
-    radius: width / 2
     Txt {
       icon: true
       anchors.centerIn: parent
@@ -43,19 +43,6 @@ Item {
     width: parent.width
     spacing: page.gap
     visible: page.rows.length > 0
-
-    Item {
-      width: parent.width
-      height: page.headH
-
-      Txt {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        kind: "caption"
-        text: page.rows.length + (page.rows.length === 1 ? " file" : " files") + " on the shelf"
-      }
-    }
 
     Repeater {
       model: page.rows.slice(0, Math.max(0, page.maxRows))
@@ -116,7 +103,9 @@ Item {
   EmptyNote {
     visible: page.rows.length === 0
     width: parent.width
-    height: page.headH + page.gap
+    height: Tokens.tileHeight(3)
+    glyph: Glyphs.GLYPHS.folder
     text: "Drop files on the island"
+    hint: "Dropped files wait here for an hour"
   }
 }

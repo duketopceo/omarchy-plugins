@@ -40,6 +40,10 @@ var GLYPHS = {
   open: cp(0xF03CC),      // nf-md-open_in_new
   folder: cp(0xF024B),    // nf-md-folder
   copy: cp(0xF018F),      // nf-md-content_copy
+  // Activities named by Dnd.js, Notifs.js, Shelf.js (bell, folder above) and More.js.
+  dnd: cp(0xF009B),       // nf-md-bell_off
+  update: cp(0xF06B0),    // nf-md-update
+  download: cp(0xF01DA),  // nf-md-download
   // Omacontrol shortcuts.
   bluetooth: cp(0xF00AF), // nf-md-bluetooth
   sound: cp(0xF057E),     // nf-md-volume_high
