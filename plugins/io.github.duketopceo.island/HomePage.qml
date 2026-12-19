@@ -207,7 +207,7 @@ Item {
       JoinLink {
         visible: hc.kind === "idle" && hc.hero.next !== null && hc.hero.next.url !== ""
         island: page.island
-        url: hc.hero.next ? hc.hero.next.url : ""
+        url: hc.hero && hc.hero.next ? hc.hero.next.url : ""
         height: page.linkH
       }
     }
