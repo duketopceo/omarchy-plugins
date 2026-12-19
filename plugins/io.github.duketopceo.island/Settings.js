@@ -12,7 +12,7 @@ var DEFAULTS = {
   openDelay: 140, closeDelay: 450, cameraWidth: 0,
   dictation: true, media: true, webArt: true, charging: true, hud: true,
   screenRecording: true, privacy: true, dnd: true, bluetooth: true, alerts: true,
-  calendar: true, reminders: true, weather: true, agents: true, messages: true, dayflow: true, shots: true,
+  calendar: true, reminders: true, weather: true, agents: false, messages: true, dayflow: true, shots: true,
   live: true, shelf: true, steps: true, sansFont: true,
   // Visual extras (U8): the edge light is on, background blur (glass) is opt-in.
   edgeLight: true, glass: false,

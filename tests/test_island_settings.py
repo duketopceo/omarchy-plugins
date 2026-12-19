@@ -33,7 +33,7 @@ def js(fn: str, *args):
 
 BOOLS = {"dictation": True, "media": True, "webArt": True, "charging": True, "hud": True,
          "screenRecording": True, "privacy": True, "dnd": True, "bluetooth": True, "alerts": True,
-         "calendar": True, "reminders": True, "weather": True, "agents": True, "messages": True, "dayflow": True,
+         "calendar": True, "reminders": True, "weather": True, "agents": False, "messages": True, "dayflow": True,
          "shots": True, "live": True, "shelf": True, "steps": True, "sansFont": True,
          "edgeLight": True, "glass": False}
 # The inbox is opt-in (R18): it is the one setting that defaults off.

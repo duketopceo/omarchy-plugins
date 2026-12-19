@@ -23,6 +23,7 @@ redesign (see What changed in 0.7.0).
 - Springs, not fixed-time tweens: an interrupted open or close continues from where it is.
 - Live-first Home: what needs you or is running comes first, quick actions after.
 - Grouped Settings: sections (Activities, Agents, Pages, Appearance) in a scrolling card.
+- Agents are off by default (0.7.0): the island shows your day, not agent prompts. Turn on Settings > Agents to bring back the Agents page, the "needs you" alert and the working glow.
 - One type scale and one shape family across every page.
 - Edge light and background blur, both described below. Edge light is on by default; background blur is off.
 

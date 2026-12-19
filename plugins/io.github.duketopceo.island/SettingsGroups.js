@@ -43,7 +43,7 @@ var GROUPS = [
 
 // Keys the toggles fall back to when no settings object is loaded yet: on, except the
 // two opt-in pages and the glass look (Settings.js DEFAULTS).
-var OFF_BY_DEFAULT = { notifications: true, permissions: true, glass: true }
+var OFF_BY_DEFAULT = { agents: true, notifications: true, permissions: true, glass: true }
 
 function defaultFor(key) { return OFF_BY_DEFAULT[key] !== true }
 
