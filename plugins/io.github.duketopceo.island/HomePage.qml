@@ -173,12 +173,10 @@ Item {
           height: page.keyH
           radius: height / 2
           onClicked: page.act("media", key.modelData.action)
-          Label {
+          Icon {
             anchors.centerIn: parent
-            width: implicitWidth
-            kind: "title"
-            font.bold: false
-            text: Glyphs.controlLabel(key.modelData.action, page.media)
+            glyph: Glyphs.controlLabel(key.modelData.action, page.media)
+            size: Commons.Style.font.heading
           }
         }
       }
@@ -245,7 +243,7 @@ Item {
       x: page.tilePad
       y: page.tilePad
       spacing: Commons.Style.spacing.lg
-      Label { kind: "title"; font.weight: Font.Normal; text: hc.hero ? hc.hero.glyph : "" }
+      Icon { glyph: hc.hero ? hc.hero.glyph : ""; size: Commons.Style.font.heading; anchors.verticalCenter: parent.verticalCenter }
       Label { kind: "title"; text: hc.hero ? hc.hero.title : "" }
     }
     Caption {

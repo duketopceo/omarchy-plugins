@@ -3,6 +3,7 @@ import qs.Commons as Commons
 import "Privacy.js" as Privacy
 import "Dnd.js" as Dnd
 import "Presentation.js" as Presentation
+import "Icons.js" as Icons
 
 // The compact pill's content. Left ear: the time (with the Do Not Disturb
 // glyph beside it when on). Right ear: the top live activity (glyph and short
@@ -46,13 +47,16 @@ Item {
     + (pill.unread ? pill.dotSize + Commons.Style.spacing.sm : 0)
   readonly property bool mediaTop: pill.topActivity !== null && pill.topActivity.id === "media"
   readonly property int thumbSize: Math.max(16, pill.height - Commons.Style.spacing.lg)
+  // A drawn icon sits left of the ear text; a glyph without one stays inline.
+  readonly property bool earIconDrawn: pill.topActivity !== null && Icons.lookup(pill.topActivity.glyph) !== null
+  readonly property int earIconW: pill.earIconDrawn ? earIcon.width + Commons.Style.spacing.sm : 0
   readonly property string earText: pill.topActivity
-    ? pill.topActivity.glyph + " " + pill.topActivity.text
+    ? (pill.earIconDrawn ? pill.topActivity.text : pill.topActivity.glyph + " " + pill.topActivity.text)
     : Qt.formatDate(pill.now, "MMM d")
   // Natural width of the wider ear, padding included.
   readonly property int wantEar: Math.ceil(Math.max(
     timeText.implicitWidth + pill.leftExtras,
-    pill.mediaTop ? pill.thumbSize + Commons.Style.spacing.md + eq.width : earLabel.implicitWidth) + pill.pad * 1.5)
+    pill.mediaTop ? pill.thumbSize + Commons.Style.spacing.md + eq.width : earLabel.implicitWidth + pill.earIconW) + pill.pad * 1.5)
 
   Face {
     id: timeText
@@ -161,10 +165,21 @@ Item {
     font.features: { "tnum": 1 }
     maximumLineCount: 1
     elide: Text.ElideRight
-    width: Math.min(implicitWidth, Math.max(0, pill.textWidth - pill.pad))
+    width: Math.min(implicitWidth, Math.max(0, pill.textWidth - pill.pad - pill.earIconW))
     horizontalAlignment: Text.AlignRight
     anchors.right: parent.right
     anchors.rightMargin: pill.pad
+    anchors.verticalCenter: parent.verticalCenter
+  }
+
+  Icon {
+    id: earIcon
+    visible: !pill.mediaTop && pill.earIconDrawn
+    glyph: pill.earIconDrawn ? pill.topActivity.glyph : ""
+    color: pill.textColor
+    size: Commons.Style.font.bodySmall
+    anchors.right: earLabel.left
+    anchors.rightMargin: Commons.Style.spacing.sm
     anchors.verticalCenter: parent.verticalCenter
   }
 

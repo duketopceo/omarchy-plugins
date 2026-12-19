@@ -4,7 +4,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.island"
 ATOMS = ["Plate", "GlyphButton", "HoverButton", "Tag", "Txt", "Face", "ActivityButton", "ActivityRow",
-         "HintBubble", "AlertView", "EmptyNote", "HeaderRow", "CountBadge"]
+         "HintBubble", "AlertView", "EmptyNote", "HeaderRow", "CountBadge", "Icon"]
 
 
 def src(name):

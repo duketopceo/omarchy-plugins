@@ -2,6 +2,7 @@ import QtQuick 6.11
 import qs.Commons as Commons
 import "Tint.js" as Tint
 import "Tokens.js" as Tokens
+import "Icons.js" as Icons
 
 // One activity control: a glyph or short label in a filled capsule chip, built
 // on HoverButton (hover, pressed, cursor, hint). A control whose capability is
@@ -27,11 +28,22 @@ HoverButton {
   selected: btn.emphasized
   filled: true
   radius: Tokens.radius(btn.height)
-  implicitWidth: Math.max(Commons.Style.spacing.controlHeight, labelText.implicitWidth + Commons.Style.spacing.huge)
+  readonly property bool drawnIcon: Icons.lookup(btn.label) !== null
+  implicitWidth: btn.drawnIcon ? Commons.Style.spacing.controlHeight
+    : Math.max(Commons.Style.spacing.controlHeight, labelText.implicitWidth + Commons.Style.spacing.huge)
   implicitHeight: Commons.Style.spacing.controlHeight
+
+  Icon {
+    visible: btn.drawnIcon
+    glyph: btn.drawnIcon ? btn.label : ""
+    size: Commons.Style.font.body
+    color: btn.emphasized ? btn.labelInk : Commons.Color.popups.text
+    anchors.centerIn: parent
+  }
 
   Txt {
     id: labelText
+    visible: !btn.drawnIcon
     kind: "label"
     text: btn.label
     color: btn.emphasized ? btn.labelInk : Commons.Color.popups.text

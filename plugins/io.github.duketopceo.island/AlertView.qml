@@ -43,13 +43,11 @@ Item {
       }
     }
 
-    Text {
+    Icon {
       anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: view.alert ? view.alert.glyph : ""
+      glyph: view.alert ? view.alert.glyph : ""
       color: view.hasLevel ? view.accent : view.textColor
-      font.family: Commons.Style.font.family
-      font.pixelSize: view.hasLevel ? Commons.Style.font.body : Commons.Style.font.displayLarge
+      size: view.hasLevel ? Commons.Style.font.body : Commons.Style.font.displayLarge
     }
   }
 

@@ -22,13 +22,11 @@ Item {
 
   implicitHeight: Commons.Style.spacing.controlHeight
 
-  Txt {
+  Icon {
     id: glyphText
-    kind: "title"
-    font.weight: Font.Normal
-    text: row.activity ? row.activity.glyph : ""
+    glyph: row.activity ? row.activity.glyph : ""
+    size: Commons.Style.font.heading
     width: Commons.Style.spacing.controlHeight
-    horizontalAlignment: Text.AlignHCenter
     anchors.verticalCenter: parent.verticalCenter
   }
 

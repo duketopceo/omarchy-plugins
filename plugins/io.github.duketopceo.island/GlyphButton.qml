@@ -9,10 +9,9 @@ HoverButton {
   filled: true
   width: Commons.Style.spacing.controlHeight
   height: width
-  Txt {
-    icon: true
+  Icon {
     anchors.centerIn: parent
-    width: implicitWidth
-    text: act.glyph
+    glyph: act.glyph
+    size: Commons.Style.font.body
   }
 }
