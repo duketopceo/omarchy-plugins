@@ -28,6 +28,7 @@ var GLYPHS = {
   vpn: cp(0xF0582),       // nf-md-vpn
   fan: cp(0xF0210),       // nf-md-fan
   message: cp(0xF0369),   // nf-md-message_text
+  bell: cp(0xF009A),      // nf-md-bell
   clock: cp(0xF0150),     // nf-md-clock_outline
   camera: cp(0xF0100),    // nf-md-camera
   settings: cp(0xF0493),  // nf-md-cog
@@ -37,6 +38,12 @@ var GLYPHS = {
   balance: cp(0xF05D1),   // nf-md-scale_balance
   speed: cp(0xF04C5),     // nf-md-speedometer
   open: cp(0xF03CC),      // nf-md-open_in_new
+  folder: cp(0xF024B),    // nf-md-folder
+  copy: cp(0xF018F),      // nf-md-content_copy
+  // Activities named by Dnd.js, Notifs.js, Shelf.js (bell, folder above) and More.js.
+  dnd: cp(0xF009B),       // nf-md-bell_off
+  update: cp(0xF06B0),    // nf-md-update
+  download: cp(0xF01DA),  // nf-md-download
   // Omacontrol shortcuts.
   bluetooth: cp(0xF00AF), // nf-md-bluetooth
   sound: cp(0xF057E),     // nf-md-volume_high
@@ -48,7 +55,7 @@ var GLYPHS = {
 }
 
 // The icon a page shows in the More launcher.
-var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", settings: "settings", omacontrol: "tune" }
+var PAGE_GLYPH = { messages: "message", dayflow: "clock", shots: "camera", shelf: "folder", inbox: "bell", settings: "settings", omacontrol: "tune", notifications: "bell" }
 // A glyph by name; the open-in-new glyph for an unknown name.
 function glyph(name) { return GLYPHS[name] || GLYPHS.open }
 function pageGlyph(id) { return GLYPHS[PAGE_GLYPH[id]] || GLYPHS.open }

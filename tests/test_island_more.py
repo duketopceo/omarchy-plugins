@@ -19,6 +19,22 @@ def js(expr: str):
     return json.loads(r.stdout)
 
 
+def test_notification_center_only_when_installed_and_enabled():
+    assert js("M.notificationCenterAvailable('{}', true)") is True
+    assert js("M.notificationCenterAvailable('{\"disabledPlugins\":[\"jankeesvw.notification-center\"]}', true)") is False
+    assert js("M.notificationCenterAvailable('{}', false)") is False
+    assert js("M.notificationCenterArgv()") == ["omarchy-shell", "jankeesvw.notification-center", "toggle"]
+
+
+def test_transfer_activity_does_not_invent_percentages():
+    assert js("M.transferActivity(null)") is None
+    assert js("M.transferActivity({downloads:{count:0,bytes:0},update:false})") is None
+    item = js("M.transferActivity({downloads:{count:1,bytes:1048576},update:false})")
+    assert item["text"] == "1 download recently active" and "1.0 MiB" in item["card"]
+    assert js("M.transferActivity({downloads:{count:0},update:true}).text") == "Updating Omarchy"
+    assert len(js("M.transferActivities({downloads:{count:1,bytes:2},update:true})")) == 2
+
+
 STATE = {"unreadCounts": {"+15551234567": 3, "chat-g": 2, "+15550000000": 0, "muted-1": 4},
          "groups": {"chat-g": {"name": "Family", "guid": "x", "participants": ["+1"]}},
          "mutedChats": ["muted-1"], "watermark": "w", "toasted": ["secret text"]}
@@ -182,3 +198,9 @@ def test_shot_file_accepts_only_plain_names():
     for bad in ("../x.png", "a/b.png", ".hidden.png", "", "a..b.png"):
         assert js(f"M.shotFile({json.dumps(bad)})") == ""
     assert js("M.shotFile(null)") == ""
+
+
+def test_notification_center_is_hidden_while_the_island_owns_notifications():
+    assert js("M.notificationCenterAvailable('{}', true, true)") is False
+    assert js("M.notificationCenterAvailable('{}', true, false)") is True
+    assert js("M.notificationCenterAvailable('{}', true)") is True

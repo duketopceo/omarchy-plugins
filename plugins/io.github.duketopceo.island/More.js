@@ -10,6 +10,41 @@
 
 var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+// The Omarchy notification centre reads Omarchy's own history, so it is hidden
+// while the Island owns notifications (`islandOwns`, optional).
+function notificationCenterAvailable(shellText, manifestExists, islandOwns) {
+  if (manifestExists !== true || islandOwns === true) return false
+  var config
+  try { config = JSON.parse(String(shellText || "")) } catch (e) { return false }
+  var disabled = config && Array.isArray(config.disabledPlugins) ? config.disabledPlugins : []
+  return disabled.indexOf("jankeesvw.notification-center") < 0
+}
+
+function notificationCenterArgv() { return ["omarchy-shell", "jankeesvw.notification-center", "toggle"] }
+
+// nf-md-update (U+F06B0) and nf-md-download (U+F01DA), the same values as Glyphs.GLYPHS.update
+// and .download (pinned by tests/test_island_glyphs.py).
+var UPDATE_GLYPH = String.fromCharCode(0xDB81, 0xDEB0)
+var DOWNLOAD_GLYPH = String.fromCharCode(0xDB80, 0xDDDA)
+
+// Partial files recently written indicate activity, but do not expose a total.
+function transferActivity(data) {
+  if (!data) return null
+  if (data.update === true) return {id: "update", active: true, priority: 55, text: "Updating Omarchy", glyph: UPDATE_GLYPH, card: "Omarchy update running"}
+  var d = data.downloads || {}, count = Math.floor(Number(d.count) || 0), bytes = Math.max(0, Number(d.bytes) || 0)
+  if (count < 1) return null
+  var text = count + (count === 1 ? " download recently active" : " downloads recently active")
+  return {id: "downloads", active: true, priority: 50, text: text, glyph: DOWNLOAD_GLYPH, card: text + " · " + (bytes / 1048576).toFixed(1) + " MiB received"}
+}
+
+function transferActivities(data) {
+  if (!data) return []
+  var out = [], update = transferActivity({update: data.update}), download = transferActivity({downloads: data.downloads})
+  if (update) out.push(update)
+  if (download) out.push(download)
+  return out
+}
+
 function _obj(v) { return v !== null && typeof v === "object" && !Array.isArray(v) }
 
 // A person's stored name from the groups they share with the owner; "" when
@@ -213,6 +248,7 @@ function shotsRows(shots) {
 }
 
 if (typeof module !== "undefined") module.exports = {
+  notificationCenterAvailable: notificationCenterAvailable, notificationCenterArgv: notificationCenterArgv, transferActivity: transferActivity, transferActivities: transferActivities,
   messages: messages, blipChatArgv: blipChatArgv, unreadText: unreadText, badgeText: badgeText, initials: initials, relTime: relTime,
   dayflowView: dayflowView, dayflowArgv: dayflowArgv, dayflowState: dayflowState, dayflowLive: dayflowLive, dayflowRows: dayflowRows,
   shotsInitial: shotsInitial, shotsStep: shotsStep, shotsLive: shotsLive, shotsSeen: shotsSeen, shotsRows: shotsRows, shotFile: shotFile

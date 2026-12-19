@@ -160,8 +160,8 @@ def test_save_merge_keeps_unknown_keys_and_skips_noop_write():
     text = json.dumps({"plugins": [{"id": "me", "openDelay": 140, "closeDelay": 450, "cameraWidth": 0,
                                     "dictation": True, "media": True, "webArt": True, "charging": True, "hud": True,
                                     "screenRecording": True, "privacy": True, "dnd": True,
-                                    "bluetooth": True, "alerts": True, "calendar": True, "weather": True,
-                                    "agents": True, "messages": True, "dayflow": True, "shots": True, "sansFont": True,
+                                    "bluetooth": True, "alerts": True, "calendar": True, "reminders": True, "weather": True,
+                                    "agents": False, "messages": True, "dayflow": True, "shots": True, "live": True, "shelf": True, "steps": True, "sansFont": True, "notifications": False, "permissions": False, "edgeLight": True, "glass": False,
                                     "custom": [1]}]})
     out = run(
         f"(()=>{{const S=require({json.dumps(str(PLUGIN / 'Settings.js'))});"

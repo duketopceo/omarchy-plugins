@@ -10,6 +10,14 @@ for live pids only, reading pid, name, cwd, kind and status (nothing else
 leaves this process); "address" is the Hyprland window whose process is the
 session's parent, grandparent, and so on, or "" (background sessions).
 
+Steps (KTD7): a live Claude row gains "steps": [{"verb","target"}], newest first,
+at most four, from $XDG_RUNTIME_DIR/island/claude/<sessionId>.json (written by
+island-claude-hook). The file is joined to the row on the "sessionId" in the
+session file; that id is read for the join only and never printed. A step file
+that matches no live row is ignored. Only the verb and target strings of each
+step pass through (the display re-redacts them, Steps.js). `--no-steps` reads
+no step file.
+
 Read-only, no network. A source that is missing or fails adds no sessions.
 Always exits 0. `--root DIR` prefixes /proc for fixture tests.
 """
@@ -21,6 +29,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -29,6 +38,9 @@ BACKSTOP_SECONDS = 10
 TOOL_TIMEOUT = 4
 MAX_SESSIONS = 40
 MAX_DEPTH = 40
+MAX_STEPS = 4
+STEP_FILE_BYTES = 16384
+STEP_TEXT = 60
 # Sessions that need the user survive the cap first (the same order Agents.js uses).
 STATUS_RANK = {"blocked": 0, "waiting": 0, "needs_input": 0, "awaiting_input": 0, "permission": 0,
                "working": 1, "busy": 1, "done": 2}
@@ -123,7 +135,35 @@ def window_for(root: Path, pid: int, by_pid: dict[int, str]) -> str:
     return ""
 
 
-def claude_sessions(root: Path, by_pid: dict[int, str]) -> list[dict]:
+def step_files() -> dict[str, list[dict]]:
+    """sessionId -> clean step list, from the hook's tmpfs files (ours, regular, small)."""
+    rt = os.environ.get("XDG_RUNTIME_DIR", "")
+    out: dict[str, list[dict]] = {}
+    if not rt:
+        return out
+    try:
+        files = sorted((Path(rt) / "island/claude").glob("*.json"))
+    except OSError:
+        return out
+    for f in files:
+        try:
+            st = f.lstat()
+            if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_size > STEP_FILE_BYTES:
+                continue
+            d = _json(f.read_text(errors="replace"))
+        except OSError:
+            continue
+        if not isinstance(d, dict) or not isinstance(d.get("sessionId"), str):
+            continue
+        steps = []
+        for s in _list(d.get("steps")):
+            if isinstance(s, dict) and isinstance(s.get("verb"), str) and isinstance(s.get("target"), str):
+                steps.append({"verb": s["verb"][:STEP_TEXT], "target": s["target"][:STEP_TEXT]})
+        out[d["sessionId"]] = steps[:MAX_STEPS]
+    return out
+
+
+def claude_sessions(root: Path, by_pid: dict[int, str], steps: dict[str, list[dict]] | None = None) -> list[dict]:
     out: list[dict] = []
     try:
         files = sorted((Path.home() / ".claude/sessions").glob("*.json"))
@@ -140,28 +180,60 @@ def claude_sessions(root: Path, by_pid: dict[int, str]) -> list[dict]:
         if not (root / "proc" / str(pid)).is_dir():
             continue
         place = os.path.basename(_s(d.get("cwd")).rstrip("/"))
-        out.append({"source": "claude", "id": "claude:%d" % pid, "app": "claude",
-                    "name": _s(d.get("name")) or place or "Claude", "where": place, "status": _s(d.get("status")),
-                    "terminal": "", "address": window_for(root, pid, by_pid)})
+        row = {"source": "claude", "id": "claude:%d" % pid, "app": "claude",
+               "name": _s(d.get("name")) or place or "Claude", "where": place, "status": _s(d.get("status")),
+               "terminal": "", "address": window_for(root, pid, by_pid)}
+        mine = steps.get(d["sessionId"]) if steps and isinstance(d.get("sessionId"), str) else None
+        if mine:  # the join key is used here and never copied into the row
+            row["steps"] = mine
+        out.append(row)
+    return out
+
+
+def codex_sessions(root: Path, by_pid: dict[int, str], herdr_window: str) -> list[dict]:
+    """Only expose Codex processes whose window can be identified reliably."""
+    out: list[dict] = []
+    seen: set[str] = set()
+    try:
+        entries = list((root / "proc").iterdir())
+    except OSError:
+        return out
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            if (entry / "comm").read_text().strip() != "codex":
+                continue
+        except OSError:
+            continue
+        pid = int(entry.name)
+        address = window_for(root, pid, by_pid)
+        if not address or address == herdr_window or address in seen:
+            continue
+        seen.add(address)
+        out.append({"source": "codex", "id": f"codex:{pid}", "app": "codex", "name": "Codex",
+                    "where": "", "status": "unknown", "terminal": "", "address": address})
     return out
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default="/")
+    ap.add_argument("--no-steps", action="store_true", help="do not read the Claude step files")
     args = ap.parse_args()
     root = Path(args.root)
     has_herdr = which("herdr-app") is not None
     has_claude = (Path.home() / ".claude/sessions").is_dir()
     sessions: list[dict] = []
-    if has_herdr or has_claude:
-        cl = clients()
-        by_pid = {c["pid"]: _s(c.get("address")) for c in cl if isinstance(c.get("pid"), int)}
-        herdr_win = next((_s(c.get("address")) for c in cl if c.get("class") == "herdr-app"), "")
-        if has_herdr:
-            sessions += herdr_sessions(herdr_win)
-        if has_claude:
-            sessions += claude_sessions(root, by_pid)
+    cl = clients()
+    by_pid = {c["pid"]: _s(c.get("address")) for c in cl if isinstance(c.get("pid"), int)}
+    herdr_win = next((_s(c.get("address")) for c in cl if c.get("class") == "herdr-app"), "")
+    if has_herdr:
+        sessions += herdr_sessions(herdr_win)
+    if has_claude:
+        sessions += claude_sessions(root, by_pid, None if args.no_steps else step_files())
+    if cl:
+        sessions += codex_sessions(root, by_pid, herdr_win)
     sessions.sort(key=lambda x: STATUS_RANK.get(x["status"].lower(), 3))  # stable: source order within a rank
     out = {"ok": True, "herdr": has_herdr, "claude": has_claude, "sessions": sessions[:MAX_SESSIONS]}
     sys.stdout.write(json.dumps(out) + "\n")

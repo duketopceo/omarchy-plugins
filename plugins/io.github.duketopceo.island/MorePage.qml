@@ -3,6 +3,7 @@ import qs.Commons as Commons
 import "Pages.js" as Pages
 import "More.js" as More
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // More: a launcher grid of the pages that are not in the chip row (Shots,
 // Messages, Dayflow when detected, and Settings). Each tile is an icon over a
@@ -19,12 +20,12 @@ Item {
 
   readonly property int cols: 4
   readonly property int gap: Commons.Style.spacing.lg
-  readonly property int tileH: Commons.Style.space(96)
-  readonly property int iconSize: Commons.Style.space(44)
+  readonly property int tileH: Tokens.tileHeight(2)
+  readonly property int iconSize: Tokens.spacing.control
 
   // Omacontrol joins the grid as the last tile while it is available.
   readonly property bool omacontrol: !!island && island.omacontrolAvailable === true
-  readonly property var tiles: page.omacontrol ? page.entries.concat(["omacontrol"]) : page.entries
+  readonly property var tiles: page.entries.concat(page.omacontrol ? ["omacontrol"] : []).concat(page.island && page.island.notificationCenterAvailable ? ["notifications"] : [])
 
   function count() { return page.tiles.length }
   function heightFor(n) {
@@ -63,16 +64,18 @@ Item {
         height: page.tileH
 
         Plate {
+          id: plate
           anchors.fill: parent
         }
 
         HoverButton {
           id: item
           anchors.fill: parent
-          hint: cell.modelData === "omacontrol" ? "Open Omacontrol settings" : "Open " + Pages.label(cell.modelData)
-          radius: Commons.Style.cornerRadius + Commons.Style.spacing.xxl
+          hint: cell.modelData === "omacontrol" ? "Open Omacontrol settings" : (cell.modelData === "notifications" ? "Open notification history" : "Open " + Pages.label(cell.modelData))
+          radius: plate.radius
           onClicked: {
             if (cell.modelData === "omacontrol") page.island.openOmacontrol("open")
+            else if (cell.modelData === "notifications") page.island.openNotificationCenter()
             else page.openPage(cell.modelData)
           }
 
@@ -83,14 +86,14 @@ Item {
             radius: width / 2
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
-            anchors.topMargin: Commons.Style.spacing.xxl
-            color: Qt.alpha(Commons.Color.popups.text, 0.1)
+            anchors.topMargin: Commons.Style.spacing.sm
+            color: Qt.alpha(Commons.Color.popups.text, Commons.Style.normalFillAlpha)
 
             Txt {
               icon: true
               anchors.centerIn: parent
               width: implicitWidth
-              font.pixelSize: Commons.Style.font.heading + Commons.Style.spacing.md
+              font.pixelSize: Commons.Style.font.iconLarge
               text: Glyphs.pageGlyph(cell.modelData)
             }
 
@@ -106,10 +109,10 @@ Item {
           Txt {
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: disc.bottom
-            anchors.topMargin: Commons.Style.spacing.lg
+            anchors.topMargin: Commons.Style.spacing.sm
             width: Math.min(implicitWidth, parent.width - Commons.Style.spacing.xxl * 2)
             horizontalAlignment: Text.AlignHCenter
-            text: cell.modelData === "omacontrol" ? "Omacontrol" : Pages.label(cell.modelData)
+            text: cell.modelData === "omacontrol" ? "Omacontrol" : (cell.modelData === "notifications" ? "Notifications" : Pages.label(cell.modelData))
           }
         }
       }

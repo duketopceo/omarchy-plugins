@@ -1,0 +1,96 @@
+import QtQuick 6.11
+import qs.Commons as Commons
+import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
+
+// Shelf: the files dropped on the pill, newest first, as many as fit the
+// card's fixed height. Each row is the file name over its folder, with open,
+// show in folder, copy path and remove. The shelf holds references only; it
+// empties itself after an hour (Shelf.js). Empty, the empty state.
+Item {
+  id: page
+
+  property var island: null
+  property int maxRows: 0
+
+  readonly property int cap: 4
+  readonly property int gap: Commons.Style.spacing.lg
+  readonly property int rowH: Tokens.tileHeight(2)
+  readonly property var rows: page.island ? page.island.shelfRows : []
+
+  function count() { return Math.min(page.cap, page.rows.length) }
+  function heightFor(n) {
+    if (n <= 0) return Tokens.tileHeight(3)
+    return n * page.rowH + (n - 1) * page.gap
+  }
+
+  Column {
+    width: parent.width
+    spacing: page.gap
+    visible: page.rows.length > 0
+
+    Repeater {
+      model: page.rows.slice(0, Math.max(0, page.maxRows))
+
+      Item {
+        id: cell
+        required property var modelData
+        width: parent.width
+        height: page.rowH
+
+        Plate {
+          anchors.fill: parent
+        }
+
+        Column {
+          anchors.left: parent.left
+          anchors.leftMargin: Commons.Style.spacing.xl
+          anchors.right: actions.left
+          anchors.rightMargin: Commons.Style.spacing.lg
+          anchors.verticalCenter: parent.verticalCenter
+
+          Txt { width: parent.width; text: cell.modelData.name }
+          Txt { width: parent.width; kind: "caption"; text: cell.modelData.dir }
+        }
+
+        Row {
+          id: actions
+          anchors.right: parent.right
+          anchors.rightMargin: Commons.Style.spacing.lg
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: Commons.Style.spacing.md
+
+          GlyphButton {
+            glyph: Glyphs.GLYPHS.open
+            hint: "Open"
+            onClicked: if (page.island) page.island.shelfOpen(cell.modelData.path)
+          }
+          GlyphButton {
+            glyph: Glyphs.GLYPHS.folder
+            hint: "Show in folder"
+            onClicked: if (page.island) page.island.shelfShow(cell.modelData.path)
+          }
+          GlyphButton {
+            glyph: Glyphs.GLYPHS.copy
+            hint: "Copy path"
+            onClicked: if (page.island) page.island.shelfCopy(cell.modelData.path)
+          }
+          GlyphButton {
+            glyph: Glyphs.GLYPHS.cancel
+            hint: "Remove"
+            onClicked: if (page.island) page.island.shelfRemove(cell.modelData.path)
+          }
+        }
+      }
+    }
+  }
+
+  EmptyNote {
+    visible: page.rows.length === 0
+    width: parent.width
+    height: Tokens.tileHeight(3)
+    glyph: Glyphs.GLYPHS.folder
+    text: "Drop files on the island"
+    hint: "Dropped files wait here for an hour"
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "island-claude",
+  "version": "0.1.0",
+  "description": "Answer Claude Code permission prompts and show session steps in the Island (Omarchy shell widget). Falls back to the terminal prompt whenever the Island cannot answer.",
+  "author": { "name": "duketopceo" },
+  "license": "MIT"
+}

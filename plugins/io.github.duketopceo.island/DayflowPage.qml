@@ -1,6 +1,7 @@
 import QtQuick 6.11
 import qs.Commons as Commons
 import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
 
 // Dayflow: a hero row (a recording indicator, the state word, the one action
 // that fits the state, and Open Dayflow when its panel is installed) over
@@ -15,12 +16,12 @@ Item {
 
   readonly property var view: page.island ? page.island.dayflowView : null
   readonly property int gap: Commons.Style.spacing.lg
-  readonly property int heroH: Commons.Style.space(72)
-  readonly property int statH: Commons.Style.space(92)
+  readonly property int heroH: Tokens.tileHeight(2)
+  readonly property int statH: Tokens.tileHeight(3)
   readonly property int rowH: Commons.Style.spacing.controlHeight
 
   function count() { return page.view ? 1 : 0 }
-  function heightFor(n) { return n <= 0 ? page.rowH : page.heroH + page.gap + page.statH }
+  function heightFor(n) { return n <= 0 ? Tokens.tileHeight(3) : page.heroH + page.gap + page.statH }
 
   // A tile: one big value over a short caption.
   component Stat: Item {
@@ -57,8 +58,7 @@ Item {
     id: action
     property string glyph: ""
     property string label: ""
-    outlined: true
-    radius: height / 2
+    filled: true
     width: actionRow.implicitWidth + Commons.Style.spacing.huge * 2
     height: page.rowH
 
@@ -82,8 +82,10 @@ Item {
   EmptyNote {
     visible: page.view === null
     width: parent.width
-    height: page.rowH
+    height: Tokens.tileHeight(3)
+    glyph: Glyphs.GLYPHS.clock
     text: "Dayflow did not answer"
+    hint: "Open the Dayflow app, then reopen this page"
   }
 
   Column {
@@ -135,14 +137,14 @@ Item {
           height: width
           radius: width / 2
           visible: !lamp.paused
-          color: lamp.recording ? Commons.Color.accent : Qt.alpha(Commons.Color.popups.text, 0.3)
+          color: lamp.recording ? Commons.Color.accent : Commons.Color.muted
         }
         Txt {
           icon: true
           visible: lamp.paused
           anchors.centerIn: parent
           width: implicitWidth
-          font.pixelSize: Commons.Style.font.heading + Commons.Style.spacing.xl
+          font.pixelSize: Commons.Style.font.iconLarge
           text: Glyphs.GLYPHS.pause
         }
       }
@@ -154,14 +156,13 @@ Item {
         spacing: Commons.Style.spacing.md
 
         Txt {
-          kind: "heading"
-          font.pixelSize: Commons.Style.font.heading + Commons.Style.spacing.md
+          kind: "title"
           text: page.view ? page.view.title : ""
         }
         Tag {
           visible: page.view !== null && page.view.pending > 0
           dim: true
-          tone: Qt.alpha(Commons.Color.popups.text, 0.5)
+          tone: Commons.Color.muted
           text: page.view ? page.view.pending + (page.view.pending === 1 ? " block pending" : " blocks pending") : ""
         }
       }

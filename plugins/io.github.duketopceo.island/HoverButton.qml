@@ -1,13 +1,19 @@
 import QtQuick 6.11
 import qs.Commons as Commons
 import "Controls.js" as Controls
+import "Motion.js" as Motion
+import "Tokens.js" as Tokens
 
 // The one clickable control of the Island card. Every button, chip, row and
 // tile that reacts to the pointer is a HoverButton, so they all behave alike:
-//   - hover: an instant fill (no fade, per the polish bar), or a border change
-//     for `outlined` controls
-//   - pressed: a darker fill and a 0.96 scale; the click is handled on release
-//     and never waits on an animation
+//   - hover: an instant Omarchy hover fill (no fade, per the polish bar), or a
+//     border change for `outlined` controls; `filled` controls rest on the
+//     normal fill (chips and buttons), plain rows and tiles rest on nothing
+//   - pressed: the pressed fill and a 0.96 scale; the click is handled on
+//     release and never waits on an animation
+//   - one rounded shape family: the radius follows the height (Tokens.radius),
+//     a full capsule at the 28 px control height
+//   - every control has at least a 24 x 24 px pointer target
 //   - the pointing-hand cursor, and a short `hint` drawn by the Card above or
 //     below the control after a brief rest
 //   - disabled (`enabled: false`): dimmed, no hover, no press, no hint
@@ -19,13 +25,16 @@ Item {
   property string hint: ""
   property bool selected: false
   property bool outlined: false
+  // Rest on the normal state fill instead of nothing (chips, buttons).
+  property bool filled: false
   // A row that only displays: no hover, no press, no cursor, not dimmed.
   property bool passive: false
-  property real radius: Commons.Style.cornerRadius
+  property real radius: Tokens.radius(btn.height)
   property color idleBorder: Commons.Color.menu.border
   property color selectedBorder: Commons.Color.menu.border
   // Grows the pointer target past the visible control (small glyph buttons).
   property real hitPad: 0
+  readonly property real minHit: 24
   default property alias content: body.data
   signal clicked()
 
@@ -42,18 +51,19 @@ Item {
     id: visual
     anchors.fill: parent
     scale: btn.look.scale
-    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(70) } }
+    Behavior on scale { NumberAnimation { duration: Commons.Style.duration(Motion.SNAP_MS) } }
 
     Rectangle {
       id: plate
       anchors.fill: parent
       radius: btn.radius
-      color: btn.look.fill === "pressed" ? Qt.alpha(btn.ink, 0.18)
-           : (btn.look.fill === "selected" ? Commons.Color.menu.selectedBackground
-           : (btn.look.fill === "hover" ? Qt.alpha(btn.ink, 0.10) : "transparent"))
+      color: btn.look.fill === "pressed" ? Qt.alpha(btn.ink, Commons.Style.pressedFillAlpha)
+           : (btn.look.fill === "selected" ? Qt.alpha(btn.ink, Commons.Style.selectedFillAlpha)
+           : (btn.look.fill === "hover" ? Qt.alpha(btn.ink, Commons.Style.hoverFillAlpha)
+           : (btn.filled ? Qt.alpha(btn.ink, Commons.Style.normalFillAlpha) : "transparent")))
       border.width: btn.outlined ? Commons.Style.normalBorderWidth : 0
       border.color: btn.selected ? btn.selectedBorder
-                  : (btn.look.fill === "hover" || btn.look.fill === "pressed" ? Qt.alpha(btn.ink, 0.55) : btn.idleBorder)
+                  : (btn.look.fill === "hover" || btn.look.fill === "pressed" ? Qt.alpha(btn.ink, Commons.Style.normalBorderAlpha) : btn.idleBorder)
     }
 
     Item {
@@ -65,7 +75,10 @@ Item {
   MouseArea {
     id: area
     anchors.fill: parent
-    anchors.margins: -btn.hitPad
+    anchors.leftMargin: -Math.max(btn.hitPad, (btn.minHit - btn.width) / 2)
+    anchors.rightMargin: anchors.leftMargin
+    anchors.topMargin: -Math.max(btn.hitPad, (btn.minHit - btn.height) / 2)
+    anchors.bottomMargin: anchors.topMargin
     hoverEnabled: true
     enabled: btn.enabled && !btn.passive
     cursorShape: btn.look.pointer && !btn.passive ? Qt.PointingHandCursor : Qt.ArrowCursor
