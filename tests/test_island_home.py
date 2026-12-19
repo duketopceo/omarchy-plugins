@@ -170,3 +170,10 @@ def test_tile_band_waits_for_a_committed_height():
     src = (PLUGIN / "HomePage.qml").read_text()
     assert "page.bandCommitted = page.composed.tiles.length > 0" in src
     assert "visible: page.bandCommitted && page.tileKeys.length > 0" in src
+
+
+def test_idle_hero_does_not_repeat_the_header_clock():
+    src = (PLUGIN / "HomePage.qml").read_text()
+    idle = src.split("// ---- idle:", 1)[1].split("Column {", 2)[1]
+    assert "formatTime" not in idle
+    assert "page.island.weather" in idle

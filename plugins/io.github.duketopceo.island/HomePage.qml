@@ -184,14 +184,24 @@ Item {
       }
     }
 
-    // ---- idle: time and date, next event, status line ----
+    // ---- idle: weather (the header already shows time and date), next event, status line ----
+    // Without weather, the big slot counts what is coming up on the calendar.
     Column {
       visible: hc.kind === "idle"
       x: page.tilePad
       y: page.tilePad
       width: parent.width * 0.4
-      Label { kind: "display"; text: Qt.formatTime(page.now, Qt.locale().timeFormat(Locale.ShortFormat)) }
-      Label { width: parent.width; text: Qt.formatDate(page.now, "dddd d MMMM") }
+      readonly property var wx: page.island ? page.island.weather : null
+      readonly property int upcoming: page.island && page.island.agenda ? page.island.agenda.length : 0
+      Label {
+        kind: "display"
+        text: parent.wx ? parent.wx.temp : (parent.upcoming > 0 ? String(parent.upcoming) : "Clear")
+      }
+      Label {
+        width: parent.width
+        text: parent.wx ? parent.wx.place
+          : (parent.upcoming === 1 ? "event coming up" : (parent.upcoming > 1 ? "events coming up" : "nothing on the calendar"))
+      }
     }
     Column {
       id: idleNext
