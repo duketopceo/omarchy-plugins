@@ -58,6 +58,10 @@ function _lastPart(s) {
   return t.substring(t.lastIndexOf("/") + 1)
 }
 
+// A word that opens a quote, an escape or a substitution may continue past the
+// next space, so nothing after it can be told apart from its value.
+var OPEN = /["'\\`]|\$[({]/
+
 function _has(list, word) { return (" " + list + " ").indexOf(" " + word + " ") >= 0 }
 
 // The index after the options that start at words[i] for one wrapper, or -1 for
@@ -67,8 +71,9 @@ function _skipOptions(words, i, opts) {
     var w = words[i]
     var eq = w.indexOf("=")
     if (w === "--") return i + 1
+    if (OPEN.test(w)) return -1
     if (_has(opts.flag, w)) i++
-    else if (_has(opts.arg, w)) i += 2
+    else if (_has(opts.arg, w)) { if (OPEN.test(words[i + 1] || "")) return -1; i += 2 }
     else if (w.substring(0, 2) === "--" && eq > 0 && (_has(opts.arg, w.substring(0, eq)) || _has(opts.flag, w.substring(0, eq)))) i++
     else if (w.charAt(1) !== "-" && _has(opts.arg, w.substring(0, 2))) i++
     else return -1
@@ -89,6 +94,7 @@ function programOf(command) {
   while (i < words.length) {
     var w = words[i]
     if (ASSIGN.test(w)) {
+      if (OPEN.test(w)) return "a command"
       i++
     } else if (Object.prototype.hasOwnProperty.call(WRAPPERS, w)) {
       i = _skipOptions(words, i + 1, WRAPPERS[w])

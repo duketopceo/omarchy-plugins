@@ -278,6 +278,11 @@ WRAPPERS = {
 }
 
 
+# A word that opens a quote, an escape or a substitution may continue past the next
+# space, so nothing after it can be told apart from its value. Mirrors OPEN in Steps.js.
+OPEN = re.compile(r"""["'\\`]|\$[({]""")
+
+
 def _skip_options(words: list[str], i: int, flags: list[str], args: list[str]) -> int:
     """The index after the options starting at words[i], or -1 for an unknown one."""
     while i < len(words) and words[i].startswith("-"):
@@ -285,6 +290,8 @@ def _skip_options(words: list[str], i: int, flags: list[str], args: list[str]) -
         name, eq, _ = w.partition("=")
         if w == "--":
             return i + 1
+        if OPEN.search(w) or (w in args and OPEN.search(" ".join(words[i + 1:i + 2]))):
+            return -1
         if w in flags:
             i += 1
         elif w in args:
@@ -308,6 +315,8 @@ def program_of(command: str) -> str:
     while i < len(words):
         w = words[i]
         if ASSIGN.match(w):
+            if OPEN.search(w):
+                return "a command"
             i += 1
         elif w in WRAPPERS:
             i = _skip_options(words, i + 1, *WRAPPERS[w])

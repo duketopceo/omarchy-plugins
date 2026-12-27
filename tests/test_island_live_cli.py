@@ -195,3 +195,12 @@ def test_the_longest_text_in_any_script_is_still_readable(tmp_path):
     e = json.loads(live(tmp_path, "list").stdout)["entries"]
     assert len(e) == 1 and e[0]["text"] == text and e[0]["card"] == text
     assert text in (tmp_path / "island/live/a.json").read_text(encoding="utf-8")
+
+
+def test_first_use_by_several_writers_at_once_works(tmp_path):
+    for n in range(5):
+        root = tmp_path / str(n)
+        ps = [subprocess.Popen([sys.executable, str(SCRIPT), "--root", str(root), "set", f"e{i}", "--text", "x"],
+                               stderr=subprocess.PIPE, text=True) for i in range(4)]
+        errs = [p.communicate(timeout=20)[1] for p in ps]
+        assert [p.returncode for p in ps] == [0] * 4, errs

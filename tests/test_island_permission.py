@@ -61,7 +61,8 @@ def test_file_tool_summary_is_the_path():
     assert e["tool"] == "Edit" and e["summary"] == "/home/u/a/Island.qml"
 
 
-@pytest.mark.parametrize("ch", ["\n", "\r", "\t", "\u0007", "\u009b", "\u202e", "\u2066", "\u2028", "\u200b", "\ufeff"])
+@pytest.mark.parametrize("ch", ["\n", "\r", "\t", "\u0007", "\u009b", "\u202e", "\u2066", "\u2028", "\u200b", "\ufeff",
+                                "\u3164", "\u2800", "\U000e0041"])
 def test_text_the_card_cannot_show_truthfully_is_never_queued(ch):
     # "echo a\nrm b" on one line would hide that Allow runs two commands.
     for kw in ({"command": f"echo a{ch}rm b"}, {"tool": "Edit", "path": f"/home/u/a{ch}b"}):
@@ -69,7 +70,7 @@ def test_text_the_card_cannot_show_truthfully_is_never_queued(ch):
         assert r["model"]["queue"] == [] and r["close"] is True and r["reply"] == ""
 
 
-@pytest.mark.parametrize("command", ["echo a; rm b", "ls -la /home/u/caf\u00e9", "printf '\\n'", "echo \u65e5\u672c \U0001f600"])
+@pytest.mark.parametrize("command", ["echo a; rm b", "ls -la /home/u/caf\u00e9", "printf '\\n'", 'rm -rf "/tmp/old  stuff"', "echo \u65e5\u672c \U0001f600"])
 def test_ordinary_single_line_commands_are_shown_unchanged(command):
     assert feed(js("initial"), req(command=command))["model"]["queue"][0]["summary"] == command
 

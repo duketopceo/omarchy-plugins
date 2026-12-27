@@ -54,6 +54,15 @@ PLAN_CASES = [
     ("sudo --user root id", "id"),
     ("sudo -nu root id", "a command"),
     ("sudo env -u NAME nohup make", "make"),
+    # a quoted or escaped value may hold spaces, so what follows it is not trusted
+    ('PASSWORD="correct horse battery" psql', "a command"),
+    ("TOKEN=a\\ hunter2 curl x", "a command"),
+    ("TOKEN=$(cat hunter2 file) curl x", "a command"),
+    ("env PW='x hunter2 y' make", "a command"),
+    ('sudo -p "pw hunter2 x" id', "a command"),
+    ('sudo --prompt="pw hunter2 x" id', "a command"),
+    ("time -f '%e hunter2 z' make", "a command"),
+    ("FOO=$HOME/bin make", "make"),
 ]
 EXTRA = [
     "", "   ", "cd x", "cd x; ls -la", "cd a && cd b && make", "cd /a/b && FOO=1 BAR=2 node s.js",

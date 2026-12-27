@@ -31,8 +31,9 @@ var FILE_TOOLS = ["Edit", "MultiEdit", "NotebookEdit", "Write", "Read"]
 var ID = /^[A-Za-z0-9_-]{8,64}$/
 
 // Characters the card cannot show truthfully: controls (a newline separates two
-// commands), bidi marks and overrides, line separators, zero-width characters.
-var UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/
+// commands), bidi marks and overrides, line separators, zero-width and blank-looking
+// characters, tag characters (U+E0000 to U+E007F).
+var UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u034f\u061c\u115f\u1160\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\u2800\u3164\ufeff\uffa0\ufff9-\ufffb]|\udb40[\udc00-\udc7f]/
 
 function _json(text) {
   try { return JSON.parse(String(text === undefined || text === null ? "" : text)) } catch (e) { return null }
@@ -66,8 +67,9 @@ function normalize(o) {
   // Never elide or rewrite: what the card cannot show whole and as it is, is dropped
   // (the terminal asks instead).
   if (UNSAFE.test(o[key])) return null
-  var summary = clean(o[key])
-  if (summary === "" || summary.length > SHOW_MAX) return null
+  // The text itself, not clean(): collapsing spaces would show a different path.
+  var summary = o[key]
+  if (summary.trim() === "" || summary.length > SHOW_MAX) return null
   return { id: o.id, tool: tool, summary: summary, folder: folderOf(o.cwd) }
 }
 
