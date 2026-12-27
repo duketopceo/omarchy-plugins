@@ -62,8 +62,8 @@ function _decodeOnce(text) {
       return c > 0 && c < 0x110000 ? String.fromCodePoint(c) : w
     })
     .replace(/&([a-z]+);/gi, function (w, name) {
-      var hit = ENTITIES[String(name).toLowerCase()]
-      return hit === undefined ? w : hit
+      var key = String(name).toLowerCase()
+      return Object.prototype.hasOwnProperty.call(ENTITIES, key) ? ENTITIES[key] : w
     })
 }
 
@@ -174,7 +174,8 @@ function receive(model, payload, now) {
 
 function _digests(held, now) {
   var order = []
-  var by = {}
+  // No prototype: an app may call itself "constructor".
+  var by = Object.create(null)
   for (var i = 0; i < held.length; i++) {
     var a = held[i].appName
     if (!by[a]) { by[a] = []; order.push(a) }
@@ -184,7 +185,7 @@ function _digests(held, now) {
   for (var j = 0; j < order.length; j++) {
     var list = by[order[j]]
     var titles = []
-    for (var k = 0; k < list.length && titles.length < DIGEST_TITLES; k++) titles.push(list[k].title || list[k].body)
+    for (var k = 0; k < list.length && titles.length < DIGEST_TITLES; k++) if (list[k].title !== "") titles.push(list[k].title)
     out.push({ id: "digest:" + now + ":" + j, appName: order[j],
                title: list.length === 1 ? order[j] : order[j] + " · " + list.length + " notifications",
                body: titles.join(", "), urgency: "normal", at: now, read: false, hasDefault: false,
@@ -194,14 +195,14 @@ function _digests(held, now) {
 }
 
 // Sets the manual switch and the automatic condition. Focus is on when either
-// is. When focus ends, what was held is released as one digest per app
-// (counts, app names and titles only; nothing leaves the machine).
+// is. Whenever focus is off, what was held is released as one digest per app
+// (counts, app names and titles only; nothing leaves the machine). That covers
+// focus ending and held entries restored after a restart with focus already off.
 function setFocus(model, quiet, auto, now) {
   var m = _copy(model)
-  var was = m.focus === true
   m.quiet = quiet === true
   m.focus = m.quiet || auto === true
-  if (was && !m.focus && m.held.length > 0) {
+  if (!m.focus && m.held.length > 0) {
     var d = _digests(m.held, now)
     for (var i = d.length - 1; i >= 0; i--) m.items.unshift(d[i])
     m.held = []
@@ -242,9 +243,10 @@ function dismiss(model, id) {
 }
 
 function clearAll(model) {
-  if (model.items.length === 0) return model
+  if (model.items.length === 0 && model.held.length === 0) return model
   var m = _copy(model)
   m.items = []
+  m.held = []
   return m
 }
 
@@ -280,6 +282,19 @@ function serialize(model) {
                           held: model.held.slice(-MAX_ITEMS) })
 }
 
+// How long to wait before retrying a save after `fails` failures in a row; 0 = stop.
+var SAVE_RETRY_MS = [1000, 5000, 30000]
+function saveRetryMs(fails) { return fails >= 1 && fails <= SAVE_RETRY_MS.length ? SAVE_RETRY_MS[fails - 1] : 0 }
+
+// `id`, or `id` with the first free "~N" suffix when it is taken; marks it used.
+// Entry 5 of an earlier run and entry 5 of the last run both restore as "r:5".
+function _unique(id, used) {
+  var out = id
+  for (var n = 2; used[out] === true; n++) out = id.slice(0, 56) + "~" + n
+  used[out] = true
+  return out
+}
+
 function _entry(e) {
   if (e === null || typeof e !== "object" || typeof e.id !== "string" || e.id === "") return null
   // Stored ids get an "r:" prefix (once): a restarted server numbers notifications from 1 again,
@@ -299,15 +314,16 @@ function parse(text) {
   try { o = JSON.parse(String(text === undefined || text === null ? "" : text)) } catch (err) { return initial() }
   if (o === null || typeof o !== "object" || Array.isArray(o)) return initial()
   var m = initial()
+  var used = Object.create(null)
   var items = Array.isArray(o.items) ? o.items : []
   var held = Array.isArray(o.held) ? o.held : []
   for (var i = 0; i < items.length && m.items.length < MAX_ITEMS; i++) {
     var a = _entry(items[i])
-    if (a) m.items.push(a)
+    if (a) { a.id = _unique(a.id, used); m.items.push(a) }
   }
   for (var j = Math.max(0, held.length - MAX_ITEMS); j < held.length; j++) {
     var b = _entry(held[j])
-    if (b) m.held.push(b)
+    if (b) { b.id = _unique(b.id, used); m.held.push(b) }
   }
   m.quiet = o.quiet === true
   return m
@@ -317,5 +333,5 @@ if (typeof module !== "undefined") module.exports = {
   MAX_ITEMS: MAX_ITEMS, PRIORITY: PRIORITY, GLYPH: GLYPH, SET_COMMAND: SET_COMMAND, UNSET_COMMAND: UNSET_COMMAND,
   initial: initial, ownership: ownership, plain: plain, normalize: normalize, receive: receive, setFocus: setFocus,
   heldCount: heldCount, unreadCount: unreadCount, live: live, markRead: markRead, dismiss: dismiss, clearAll: clearAll,
-  noAction: noAction, banner: banner, serialize: serialize, parse: parse
+  noAction: noAction, banner: banner, saveRetryMs: saveRetryMs, serialize: serialize, parse: parse
 }

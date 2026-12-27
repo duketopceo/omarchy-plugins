@@ -313,3 +313,59 @@ def test_save_tightens_a_loose_directory_and_refuses_a_symlink(tmp_path):
     (d / "inbox.json").symlink_to(target)
     assert save(tmp_path, doc(1)).returncode == 0
     assert target.read_text() == "keep" and not (d / "inbox.json").is_symlink()
+
+
+# ---- review findings (#98) ----
+
+@needs_node
+def test_clear_all_also_clears_held_notifications():
+    m = feed([note(1), note(2)], focus=True)
+    assert len(m["held"]) == 2 and m["items"] == []
+    m = js(f"N.clearAll({json.dumps(m)})")
+    assert m["held"] == [] and m["items"] == []
+
+
+@needs_node
+def test_held_entries_restored_with_focus_off_are_released():
+    stored = json.dumps({"v": 1, "quiet": False, "items": [], "held": [{"id": "3", "appName": "Mail", "title": "Hi"}]})
+    m = js(f"N.setFocus(N.parse({json.dumps(stored)}), false, false, 50)")
+    assert m["held"] == [] and [e["title"] for e in m["items"]] == ["Mail"]
+    still = js(f"N.setFocus(N.parse({json.dumps(stored)}), false, true, 50)")
+    assert len(still["held"]) == 1 and still["items"] == []
+
+
+@needs_node
+def test_restored_ids_stay_unique_over_several_restarts():
+    out = js("""(function () {
+      var m = N.initial()
+      for (var run = 0; run < 4; run++) {
+        m = N.parse(N.serialize(m))
+        m = N.receive(m, {id: 5, appName: "A", summary: "run " + run}, run).model
+      }
+      return N.parse(N.serialize(m)).items
+    })()""")
+    assert [e["title"] for e in out] == ["run 3", "run 2", "run 1", "run 0"]
+    assert len({e["id"] for e in out}) == 4 and all(e["id"].startswith("r:") for e in out)
+
+
+@needs_node
+def test_prototype_names_are_ordinary_text():
+    names = ["constructor", "__proto__", "toString"]
+    m = feed([note(i + 1, appName=n) for i, n in enumerate(names)], focus=True)
+    m = js(f"N.setFocus({json.dumps(m)}, false, false, 99)")
+    assert [e["appName"] for e in m["items"]] == names
+    assert js("N.plain('a &constructor; b', 80)") == "a &constructor; b"
+
+
+@needs_node
+def test_a_digest_never_holds_a_body():
+    m = feed([note(1, summary="", body="code 123456"), note(2)], focus=True)
+    m = js(f"N.setFocus({json.dumps(m)}, false, false, 99)")
+    assert "123456" not in json.dumps(m)
+    assert m["items"][0]["body"] == "title 2" and m["items"][0]["count"] == 2
+
+
+@needs_node
+def test_save_retries_are_limited():
+    waits = js("[0, 1, 2, 3, 4, 99].map(N.saveRetryMs)")
+    assert waits[0] == 0 and all(w > 0 for w in waits[1:4]) and waits[4:] == [0, 0]

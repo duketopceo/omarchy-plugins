@@ -2,6 +2,7 @@ import QtQuick 6.11
 import qs.Commons as Commons
 import qs.Ui
 import "Glyphs.js" as Glyphs
+import "Presentation.js" as Presentation
 import "Tokens.js" as Tokens
 
 // Inbox: the notifications the Island received while it owns them, newest
@@ -23,10 +24,10 @@ Item {
   readonly property int held: page.island ? page.island.notifHeld : 0
   readonly property bool focusOn: page.island ? page.island.notifFocus : false
 
-  function count() { return Math.min(page.cap, page.rows.length) }
+  function count() { return Presentation.reservedRows(page.rows.length, page.cap) }
   function heightFor(n) {
-    if (n <= 0) return page.headH + page.gap + Tokens.tileHeight(3)
-    return page.headH + page.gap + n * page.rowH + (n - 1) * page.gap
+    return page.headH + page.gap + Presentation.listHeight({ rows: n, rowH: page.rowH, gap: page.gap,
+      empty: page.rows.length === 0, noteH: Tokens.tileHeight(3) })
   }
 
   Column {
@@ -68,7 +69,7 @@ Item {
         height: page.headH
         filled: true
         hint: "Clear all"
-        enabled: page.rows.length > 0
+        enabled: page.rows.length > 0 || page.held > 0
         onClicked: if (page.island) page.island.notifClear()
 
         Txt {

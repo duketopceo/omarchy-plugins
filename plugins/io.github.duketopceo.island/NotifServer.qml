@@ -45,9 +45,12 @@ Scope {
   onAutoFocusChanged: src.applyFocus(src.model.quiet === true)
 
   function reset() {
+    // A change still inside the save delay is written, not dropped.
+    if (saveTimer.running) src.save()
     src.dropRefs(false)
-    src.model = Notifs.initial()
     src.ready = false
+    src.model = Notifs.initial()
+    src.storable = true
     src.banner = null
     bannerTimer.stop()
     saveTimer.stop()
@@ -61,11 +64,25 @@ Scope {
     src.refs = ({})
   }
 
-  // The inbox file was read (or is missing): start from it.
+  // The inbox file was read (or is missing): start from it, or from a newer
+  // snapshot that has not reached the file yet.
   function begin(text) {
-    var m = Notifs.parse(text)
+    var m = Notifs.parse(src.unsaved !== "" ? src.unsaved : text)
     src.model = Notifs.setFocus(m, m.quiet, src.autoFocus, Date.now())
     src.ready = true
+    // Stored again when the file is behind: held entries were released by this
+    // load, or an earlier save never reached it.
+    if (src.unsaved !== "" || m.held.length !== src.model.held.length) saveTimer.restart()
+  }
+
+  // Only a missing file means "no history". After any other failure the inbox
+  // runs in memory and the file is left alone, so history is never overwritten.
+  function beginFailed(error) {
+    if (error !== FileViewError.FileNotFound && src.unsaved === "") {
+      src.storable = false
+      console.warn("island inbox: could not read the stored inbox (" + FileViewError.toString(error) + "); not saving over it")
+    }
+    src.begin("")
   }
 
   function showBanner(entry) {
@@ -157,9 +174,10 @@ Scope {
   }
 
   function clearAll() {
-    for (var i = 0; i < src.model.items.length; i++) {
-      var known = src.refs[src.model.items[i].id]
-      if (known) { try { known.n.dismiss() } catch (e) {} delete src.refs[src.model.items[i].id] }
+    var all = src.model.items.concat(src.model.held)
+    for (var i = 0; i < all.length; i++) {
+      var known = src.refs[all[i].id]
+      if (known) { try { known.n.dismiss() } catch (e) {} delete src.refs[all[i].id] }
     }
     src.model = Notifs.clearAll(src.model)
   }
@@ -185,22 +203,36 @@ Scope {
     path: src.gate ? src.inboxPath : ""
     printErrors: false
     onLoaded: src.begin(inboxFile.text())
-    onLoadFailed: src.begin("")
+    onLoadFailed: function (error) { src.beginFailed(error) }
   }
 
-  // One write 400 ms after the last change; a change during a write queues one more.
+  // One write 400 ms after the last change. `unsaved` is the newest snapshot not
+  // yet on disk: a change during a write replaces it, a failed write keeps it and
+  // retries (Notifs.saveRetryMs), and the next change starts the retries over.
   Timer {
     id: saveTimer
     interval: 400
     onTriggered: src.save()
   }
 
-  property bool _saveAgain: false
+  property bool storable: true
+  property string unsaved: ""
+  property int saveFails: 0
   function save() {
-    if (!src.gate || !src.ready) return
-    if (saver.running) { src._saveAgain = true; return }
-    saver.payload = Notifs.serialize(src.model)
+    if (!src.ready || !src.storable) return
+    src.unsaved = Notifs.serialize(src.model)
+    src.saveFails = 0
+    src.write()
+  }
+  function write() {
+    if (saver.running || src.unsaved === "") return
+    retryTimer.stop()
+    saver.payload = src.unsaved
     saver.running = true
+  }
+  Timer {
+    id: retryTimer
+    onTriggered: src.write()
   }
 
   Process {
@@ -209,9 +241,19 @@ Scope {
     command: ["/usr/bin/python3", src.helperDir + "/island-inbox", "save"]
     stdinEnabled: true
     onStarted: { saver.write(saver.payload); saver.stdinEnabled = false }
-    onExited: {
+    onExited: function (code) {
       saver.stdinEnabled = true
-      if (src._saveAgain) { src._saveAgain = false; src.save() }
+      var newer = src.unsaved !== saver.payload
+      if (code === 0) {
+        src.saveFails = 0
+        if (!newer) src.unsaved = ""
+      } else {
+        src.saveFails++
+      }
+      if (newer) { src.write(); return }
+      var wait = code === 0 ? 0 : Notifs.saveRetryMs(src.saveFails)
+      if (wait > 0) { retryTimer.interval = wait; retryTimer.restart() }
+      else if (code !== 0) console.warn("island inbox: could not save; kept in memory until the next change")
     }
   }
 
