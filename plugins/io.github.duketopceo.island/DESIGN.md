@@ -222,7 +222,7 @@ Cutout screen: top edge fused with concave ears. Capsule screen: four rounded co
 
 ## Surface: Permission card
 
-A pending Claude Code permission request, drawn over the card's page. The queue head only: tool, the plain-text action, the session folder, `1 of N`, then Deny at the left edge and Allow at the right edge so they are never adjacent. Allow alone is filled. A click answers the displayed request id and is ignored for `Permission.GUARD_MS` after the request first renders or changes. Home never approves or dismisses inline; this is the only place that does.
+A pending Claude Code permission request, drawn over the card's page. The queue head only: tool, the plain-text action, the session folder, `1 of N`, then Deny at the left edge and Allow at the right edge so they are never adjacent. Allow alone is filled. A click answers the displayed request id and is ignored for `Permission.GUARD_MS` after the request first renders or changes. The press and the release must be on the same request. Text with a line break, control, bidirectional or zero-width character is never shown here; the terminal asks instead. Home never approves or dismisses inline; this is the only place that does.
 
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮
@@ -784,7 +784,7 @@ Content area 100 px tall (3 rows of the tile grid). The card resizes to fit it w
 
 ## Page: shelf
 
-Files dropped on the pill, newest first, as many as fit (four rows of 64 px). Each row is the file name over its folder, with open, show in folder, copy path and remove. The shelf holds references only and empties itself after an hour.
+Files dropped on the pill, newest first. Four rows of 64 px show at once; a longer shelf scrolls one row per wheel notch, with a thin mark at the right edge. An empty page keeps room for the first file dropped while it is open. Each row is the file name over its folder, with open, show in folder, copy path and remove. The shelf holds references only and empties itself after an hour.
 
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮
@@ -837,7 +837,7 @@ Content area 100 px tall (3 rows of the tile grid). The card resizes to fit it w
 
 ## Page: inbox
 
-Notifications the Island received while it owns them, newest first, as many as fit (three rows of 64 px under a 28 px header). The header carries the focus switch, `N held` while focus holds notifications, and Clear all. Each row is app and title over the body, its default action only when the sender declared one, and dismiss. Present only while the Island owns notifications.
+Notifications the Island received while it owns them, newest first, as many as fit (three rows of 64 px under a 28 px header). An empty page keeps room for the first one that arrives while it is open. The header carries the focus switch, `N held` while focus holds notifications, and Clear all. Each row is app and title over the body, its default action only when the sender declared one, and dismiss. Present only while the Island owns notifications.
 
 ```text
 ╭──────────────────────────────────────────────────────────────────────────────────────────╮

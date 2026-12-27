@@ -55,6 +55,8 @@ Scope {
       var now = Date.now()
       src.model = Shelf.prune(src.model, now)
       src.clock = now
+      // Nothing had expired yet: the model is unchanged, so rearm here.
+      src.arm()
     }
   }
 }

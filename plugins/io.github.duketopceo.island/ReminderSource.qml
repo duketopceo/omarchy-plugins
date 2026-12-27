@@ -22,7 +22,11 @@ Scope {
     if (JSON.stringify(next) !== JSON.stringify(src.activity)) src.activity = next
   }
   onNowChanged: src.recompute()
-  onEnabledChanged: { src.now = Date.now(); src.recompute() }
+  onEnabledChanged: {
+    if (!src.enabled) after.stop()
+    src.now = Date.now()
+    src.recompute()
+  }
 
   function refresh() { if (src.enabled) poll.refresh() }
 
@@ -46,7 +50,7 @@ Scope {
   Timer {
     id: after
     interval: 1000 // always overwritten before it starts
-    onTriggered: poll.refresh()
+    onTriggered: src.refresh()
   }
 
   // Countdown redraw: every second inside the m:ss range, slower otherwise.
