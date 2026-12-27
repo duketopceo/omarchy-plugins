@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import stat
@@ -9,6 +10,8 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+
+import pytest
 
 PLUGIN = Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.island"
 SCRIPT = PLUGIN / "bin/island-live"
@@ -147,3 +150,48 @@ def test_runtime_dir_comes_from_xdg_when_no_root(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "list"], env=env, capture_output=True, text=True,
                        timeout=20, check=False)
     assert r.returncode != 0
+
+
+@pytest.mark.parametrize("field", ["ttl", "updated"])
+@pytest.mark.parametrize("value", ["NaN", "Infinity", "-Infinity", "1" + "0" * 400])
+def test_a_non_finite_number_breaks_neither_list_nor_set(tmp_path, field, value):
+    live(tmp_path, "set", "a", "--text", "x")
+    nums = {"ttl": "60", "updated": repr(time.time()), field: value}
+    (tmp_path / "island/live/bad.json").write_text(
+        '{"id": "bad", "text": "y", "ttl": %s, "updated": %s}' % (nums["ttl"], nums["updated"]))
+    r = live(tmp_path, "list")
+    assert r.returncode == 0, r.stderr
+    assert [e["id"] for e in json.loads(r.stdout)["entries"]] == ["a"]
+    assert live(tmp_path, "set", "b", "--text", "x").returncode == 0
+
+
+def test_deeply_nested_json_is_skipped(tmp_path):
+    live(tmp_path, "set", "a", "--text", "x")
+    (tmp_path / "island/live/bad.json").write_text("[" * 4000)
+    assert [e["id"] for e in json.loads(live(tmp_path, "list").stdout)["entries"]] == ["a"]
+
+
+def test_set_counts_entries_only_once_it_holds_the_lock(tmp_path):
+    live(tmp_path, "set", "e0", "--text", "x")
+    d = tmp_path / "island/live"
+    lock = os.open(d, os.O_RDONLY)
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    p = subprocess.Popen([sys.executable, str(SCRIPT), "--root", str(tmp_path), "set", "late", "--text", "x"],
+                         stderr=subprocess.PIPE, text=True)
+    try:
+        with pytest.raises(subprocess.TimeoutExpired):
+            p.wait(timeout=1)
+        for i in range(1, 8):
+            (d / f"e{i}.json").write_text(json.dumps({"id": f"e{i}", "text": "x", "updated": time.time(), "ttl": 60}))
+    finally:
+        os.close(lock)
+    _, err = p.communicate(timeout=20)
+    assert p.returncode == 1 and "at most 8" in err and "late.json" not in files(tmp_path)
+
+
+def test_the_longest_text_in_any_script_is_still_readable(tmp_path):
+    text = "\U0001f600" * 200
+    assert live(tmp_path, "set", "a", "--text", text, "--card", text).returncode == 0
+    e = json.loads(live(tmp_path, "list").stdout)["entries"]
+    assert len(e) == 1 and e[0]["text"] == text and e[0]["card"] == text
+    assert text in (tmp_path / "island/live/a.json").read_text(encoding="utf-8")
