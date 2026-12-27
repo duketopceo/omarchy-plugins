@@ -163,6 +163,14 @@ function pills(list) {
   return out
 }
 
+// Whether steps can appear while the page is open: Steps is on and a Claude
+// session (the only source with steps) is listed.
+function mayShowSteps(list, stepsOn) {
+  if (stepsOn !== true) return false
+  for (var i = 0; i < (list || []).length; i++) if (list[i].source === "claude" || (list[i].steps || []).length > 0) return true
+  return false
+}
+
 // A tile's one-letter fallback badge.
 function initial(app) { return appName(app).charAt(0).toUpperCase() }
 
@@ -180,6 +188,7 @@ function focusCommands(row) {
 }
 
 if (typeof module !== "undefined") module.exports = {
+  mayShowSteps: mayShowSteps,
   attentionStep: attentionStep,
   normStatus: normStatus, appName: appName, appKey: appKey, iconNames: iconNames, assetCandidates: assetCandidates, isLight: isLight, hostOf: hostOf, rows: rows,
   countsText: countsText, tiles: tiles, pills: pills, initial: initial, focusCommands: focusCommands

@@ -18,8 +18,16 @@ var CONTROL = /[\x00-\x1f\x7f-\x9f]/g
 var PROGRAM = /^[A-Za-z0-9._+-]{1,32}$/
 var HOST = /^[A-Za-z0-9.-]{1,80}$/
 var ASSIGN = /^[A-Za-z_][A-Za-z0-9_]*=/
-var WRAPPERS = { env: true, time: true, nohup: true }
-var SUDO_ARG_OPTS = { "-u": true, "-g": true, "-C": true, "-D": true, "-h": true, "-p": true, "-r": true, "-t": true, "-U": true }
+// The options each wrapper is known to take: `flag` stands alone, `arg` takes the
+// next word (or is written -Xvalue / --name=value). Any other option gives
+// "a command", so an option's argument is never shown as the program.
+var WRAPPERS = {
+  env: { flag: "- -i --ignore-environment -0 --null -v --debug", arg: "-u --unset -C --chdir -a --argv0" },
+  time: { flag: "-p --portability -v --verbose -a --append -q --quiet", arg: "-f --format -o --output" },
+  nohup: { flag: "-p", arg: "" },
+  sudo: { flag: "-A --askpass -b --background -B --bell -E --preserve-env -H --set-home -i --login -k --reset-timestamp -n --non-interactive -N --no-update -P --preserve-groups -S --stdin -s --shell",
+          arg: "-u --user -g --group -C --close-from -D --chdir -h --host -p --prompt -r --role -t --type -T --command-timeout -U --other-user -R --chroot" }
+}
 
 // verb -> what its target is: "file", "program", "host" or "none".
 var VERBS = {
@@ -50,10 +58,28 @@ function _lastPart(s) {
   return t.substring(t.lastIndexOf("/") + 1)
 }
 
+function _has(list, word) { return (" " + list + " ").indexOf(" " + word + " ") >= 0 }
+
+// The index after the options that start at words[i] for one wrapper, or -1 for
+// an option it is not known to take.
+function _skipOptions(words, i, opts) {
+  while (i < words.length && words[i].charAt(0) === "-") {
+    var w = words[i]
+    var eq = w.indexOf("=")
+    if (w === "--") return i + 1
+    if (_has(opts.flag, w)) i++
+    else if (_has(opts.arg, w)) i += 2
+    else if (w.substring(0, 2) === "--" && eq > 0 && (_has(opts.arg, w.substring(0, eq)) || _has(opts.flag, w.substring(0, eq)))) i++
+    else if (w.charAt(1) !== "-" && _has(opts.arg, w.substring(0, 2))) i++
+    else return -1
+  }
+  return i
+}
+
 // The program a shell command runs, or "a command" when there is no safe name:
-// leading "cd dir &&" steps, NAME=value, env/time/nohup (and their options) and
-// sudo (and its options) are skipped; the next word's basename must match
-// PROGRAM. Nothing else of the command is ever returned.
+// leading "cd dir &&" steps, NAME=value and the WRAPPERS (with their options)
+// are skipped; the next word's basename must match PROGRAM. Nothing else of the
+// command is ever returned.
 function programOf(command) {
   var cmd = _str(command)
   var prev = null
@@ -62,13 +88,11 @@ function programOf(command) {
   var i = 0
   while (i < words.length) {
     var w = words[i]
-    if (ASSIGN.test(w) || WRAPPERS[w] === true) {
+    if (ASSIGN.test(w)) {
       i++
-    } else if (w === "sudo") {
-      i++
-      while (i < words.length && words[i].charAt(0) === "-") i += SUDO_ARG_OPTS[words[i]] === true ? 2 : 1
-    } else if (w.charAt(0) === "-" && i > 0 && WRAPPERS[words[i - 1]] === true) {
-      i++  // an option of a wrapper
+    } else if (Object.prototype.hasOwnProperty.call(WRAPPERS, w)) {
+      i = _skipOptions(words, i + 1, WRAPPERS[w])
+      if (i < 0) return "a command"
     } else {
       break
     }
@@ -87,7 +111,8 @@ function cleanStep(step) {
   if (VERBS[verb] === undefined || !Object.prototype.hasOwnProperty.call(VERBS, verb)) return { verb: "Uses a tool", target: "" }
   var kind = VERBS[verb]
   if (kind === "file") return { verb: verb, target: _tidy(_lastPart(target)) }
-  if (kind === "program") return { verb: verb, target: programOf(target) }
+  // The helper's own fallback is two plain words, not a command line to reduce.
+  if (kind === "program") return { verb: verb, target: target === "a command" ? target : programOf(target) }
   if (kind === "host") {
     var host = target.toLowerCase()
     return { verb: verb, target: HOST.test(host) ? host : "" }

@@ -346,3 +346,10 @@ def test_session_cap_keeps_needs_you_sessions(tmp_path):
     out = run(tmp_path, {"herdr-app": f"echo '{json.dumps(many)}'", "hyprctl": "echo '[]'"})
     assert len(out["sessions"]) == 40
     assert "herdr:late" in [x["id"] for x in out["sessions"]]
+
+
+def test_turning_agents_off_forgets_what_was_waiting():
+    # Island.qml needs a live compositor, so this checks the wiring in its source.
+    qml = (Path(__file__).resolve().parents[1] / "plugins/io.github.duketopceo.island/Island.qml").read_text()
+    line = next(ln for ln in qml.splitlines() if "onAgentsOnChanged:" in ln)
+    assert "!root.agentsOn" in line and "attentionNeeds = 0" in line and "attentionPrevious = null" in line

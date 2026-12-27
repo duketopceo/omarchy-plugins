@@ -60,11 +60,16 @@ Item {
     return null
   }
 
+  // The card's size is fixed while open, so the strip's room is kept for any
+  // session whose steps could still arrive.
+  readonly property bool stripRoom: page.lead !== null
+    || Agents.mayShowSteps(page.rows, page.island !== null && page.island.settings.steps === true)
+
   function count() { return page.keys.length }
   function heightFor(n) {
     if (n <= 0) return Tokens.tileHeight(3)
     var r = Math.ceil(n / page.cols)
-    return page.headerH + page.gap + r * page.tileH + (r - 1) * page.gap + (page.lead ? page.gap + page.stripH : 0)
+    return page.headerH + page.gap + r * page.tileH + (r - 1) * page.gap + (page.stripRoom ? page.gap + page.stripH : 0)
   }
 
   // The app's icon: the icon theme, else Omarchy's agent mark (a file looked

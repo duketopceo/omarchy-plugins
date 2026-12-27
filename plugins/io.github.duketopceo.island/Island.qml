@@ -402,6 +402,10 @@ Item {
   // continuous process; the open Agents page refreshes more frequently.
   property var attentionPrevious: null
   property int attentionNeeds: 0
+  // Turning agents off forgets what was waiting, so turning them back on never
+  // shows a stale "needs you" before the first fresh answer.
+  readonly property bool agentsOn: root.settings.agents === true
+  onAgentsOnChanged: if (!root.agentsOn) { root.attentionNeeds = 0; root.attentionPrevious = null }
   PollSource {
     id: agentsSrc
     command: root.settings.steps === true ? ["/usr/bin/python3", root.helperDir + "/island-agents"]

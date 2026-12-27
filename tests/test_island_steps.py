@@ -42,6 +42,18 @@ PLAN_CASES = [
     ("dir/--flag value", "a command"),
     ("pytest tests/ -q", "pytest"),
     ("/usr/bin/git status", "git"),
+    # an option's argument is never taken for the program (#99)
+    ("env -u NAME curl https://x", "curl"),
+    ("env -i -u NAME --chdir /srv curl x", "curl"),
+    ("env --unset=NAME -uOTHER curl x", "curl"),
+    ("env -S 'secret arg' x", "a command"),
+    ("env -iu NAME curl x", "a command"),
+    ("env --later NAME curl x", "a command"),
+    ("env constructor x", "constructor"),
+    ("time -f %e -o out.txt make", "make"),
+    ("sudo --user root id", "id"),
+    ("sudo -nu root id", "a command"),
+    ("sudo env -u NAME nohup make", "make"),
 ]
 EXTRA = [
     "", "   ", "cd x", "cd x; ls -la", "cd a && cd b && make", "cd /a/b && FOO=1 BAR=2 node s.js",
@@ -103,3 +115,10 @@ def test_target_is_tidied_and_capped_like_the_helper():
     got = js("S.line({verb:'Edits',target:a})", name)
     want = "Edits " + h._tidy(name.rstrip("/").rsplit("/", 1)[-1])
     assert got == want and len(got) <= len("Edits ") + 60 and "\x07" not in got
+
+
+def test_the_generic_target_is_shown_whole():
+    assert js("S.lines(a)", [{"verb": "Runs", "target": "a command"}]) == ["Runs a command"]
+    h = hook()
+    step = h.step_of("Bash", {"command": "$(whoami) --flag"})
+    assert js("S.line(a)", step) == "Runs a command"
