@@ -12,7 +12,9 @@
 //             Bash and WebFetch send "command"; the built-in file tools
 //             (FILE_TOOLS) send "path". Any other tool, a tool sending the
 //             other key, or text longer than SHOW_MAX is dropped: the card
-//             must show everything an Allow approves.
+//             must show everything an Allow approves. So is text holding a
+//             control, bidi, line-separator or zero-width character (UNSAFE):
+//             one line on the card could hide a second command.
 //   island -> {"type":"reply","id":"<same id>","behavior":"allow"|"deny"}
 //
 // A request is queued only while the window is not hidden. Island never
@@ -27,6 +29,10 @@ var SHOW_MAX = 200
 var COMMAND_TOOLS = ["Bash", "WebFetch"]
 var FILE_TOOLS = ["Edit", "MultiEdit", "NotebookEdit", "Write", "Read"]
 var ID = /^[A-Za-z0-9_-]{8,64}$/
+
+// Characters the card cannot show truthfully: controls (a newline separates two
+// commands), bidi marks and overrides, line separators, zero-width characters.
+var UNSAFE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u180e\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/
 
 function _json(text) {
   try { return JSON.parse(String(text === undefined || text === null ? "" : text)) } catch (e) { return null }
@@ -57,7 +63,9 @@ function normalize(o) {
   if (tool === "") return null
   var key = COMMAND_TOOLS.indexOf(o.tool) >= 0 ? "command" : FILE_TOOLS.indexOf(o.tool) >= 0 ? "path" : ""
   if (key === "" || typeof o[key] !== "string") return null
-  // Never elide: a summary the card cannot show whole is dropped (the terminal asks instead).
+  // Never elide or rewrite: what the card cannot show whole and as it is, is dropped
+  // (the terminal asks instead).
+  if (UNSAFE.test(o[key])) return null
   var summary = clean(o[key])
   if (summary === "" || summary.length > SHOW_MAX) return null
   return { id: o.id, tool: tool, summary: summary, folder: folderOf(o.cwd) }
@@ -136,10 +144,14 @@ function guardInitial() { return { id: "", since: 0 } }
 function guardSeen(g, id, now) { return g.id === id ? g : { id: id, since: now } }
 // A click may answer `id` only if it is the displayed request and the guard window has passed.
 function clickOk(g, id, now) { return id !== "" && g.id === id && now - g.since >= GUARD_MS }
+// The request a press is aimed at, or "" when the press may not answer it.
+function armPress(g, id, now) { return clickOk(g, id, now) ? id : "" }
+// A release answers `id` only when the press was armed on that same request.
+function releaseOk(armed, g, id, now) { return armed !== "" && armed === id && clickOk(g, id, now) }
 
 if (typeof module !== "undefined") module.exports = {
   PRIORITY: PRIORITY, GUARD_MS: GUARD_MS, activity: activity, position: position,
-  guardInitial: guardInitial, guardSeen: guardSeen, clickOk: clickOk,
+  guardInitial: guardInitial, guardSeen: guardSeen, clickOk: clickOk, armPress: armPress, releaseOk: releaseOk,
   TTL_MS: TTL_MS, SHOW_MAX: SHOW_MAX, clean: clean, folderOf: folderOf, normalize: normalize, initial: initial, count: count, head: head,
   handleLine: handleLine, respond: respond, dropConn: dropConn, prune: prune
 }

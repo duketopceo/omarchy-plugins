@@ -9,6 +9,8 @@ import "Permission.js" as Permission
 // Allow alone is selected. A click answers the DISPLAYED request id, and is ignored
 // for Permission.GUARD_MS after that request first renders or changes, so a click
 // aimed at the previous request or the page underneath cannot answer this one.
+// The press and the release must be on the same request: one swapped in while the
+// button is held is never answered.
 Item {
   id: view
 
@@ -25,18 +27,24 @@ Item {
   readonly property int pad: Commons.Style.spacing.huge
 
   property var guard: Permission.guardInitial()
+  // The request the held button was pressed on; "" when nothing is armed.
+  property string armed: ""
+  function arm() { view.armed = Permission.armPress(view.guard, view.requestId, Date.now()) }
+  function disarm() { view.armed = "" }
   function see() { view.guard = Permission.guardSeen(view.guard, view.visible ? view.requestId : "", Date.now()) }
   onRequestIdChanged: view.see()
   onVisibleChanged: {
     // Closing and reopening the card counts as a fresh render.
+    view.disarm()
     if (!view.visible) view.guard = Permission.guardInitial()
     else view.see()
   }
   Component.onCompleted: view.see()
 
   function answer(behavior) {
-    if (!Permission.clickOk(view.guard, view.requestId, Date.now())) return
-    view.decide(view.requestId, behavior)
+    var ok = Permission.releaseOk(view.armed, view.guard, view.requestId, Date.now())
+    view.disarm()
+    if (ok) view.decide(view.requestId, behavior)
   }
 
   // Covers the page underneath; swallows clicks that would reach it.
@@ -98,6 +106,8 @@ Item {
     height: Commons.Style.spacing.controlHeight
     filled: true
     hint: "Deny this request"
+    onPressStarted: view.arm()
+    onPressCanceled: view.disarm()
     onClicked: view.answer("deny")
     Txt { anchors.centerIn: parent; kind: "label"; text: "Deny" }
   }
@@ -110,6 +120,8 @@ Item {
     height: Commons.Style.spacing.controlHeight
     selected: true
     hint: "Allow this request"
+    onPressStarted: view.arm()
+    onPressCanceled: view.disarm()
     onClicked: view.answer("allow")
     Txt { anchors.centerIn: parent; kind: "label"; text: "Allow"; color: Commons.Color.menu.selectedText }
   }

@@ -37,6 +37,9 @@ Item {
   readonly property real minHit: 24
   default property alias content: body.data
   signal clicked()
+  // For a control whose click must match what was under the pointer at the press.
+  signal pressStarted()
+  signal pressCanceled()
 
   readonly property bool hovered: area.containsMouse
   readonly property bool pressed: area.pressed
@@ -82,6 +85,8 @@ Item {
     hoverEnabled: true
     enabled: btn.enabled && !btn.passive
     cursorShape: btn.look.pointer && !btn.passive ? Qt.PointingHandCursor : Qt.ArrowCursor
+    onPressed: btn.pressStarted()
+    onCanceled: btn.pressCanceled()
     onClicked: btn.clicked()
   }
 

@@ -61,9 +61,17 @@ def test_file_tool_summary_is_the_path():
     assert e["tool"] == "Edit" and e["summary"] == "/home/u/a/Island.qml"
 
 
-def test_control_chars_stripped():
-    e = feed(js("initial"), req(command="echo a\nrm\u0007 b‮ c"))["model"]["queue"][0]
-    assert e["summary"] == "echo a rm b c"
+@pytest.mark.parametrize("ch", ["\n", "\r", "\t", "\u0007", "\u009b", "\u202e", "\u2066", "\u2028", "\u200b", "\ufeff"])
+def test_text_the_card_cannot_show_truthfully_is_never_queued(ch):
+    # "echo a\nrm b" on one line would hide that Allow runs two commands.
+    for kw in ({"command": f"echo a{ch}rm b"}, {"tool": "Edit", "path": f"/home/u/a{ch}b"}):
+        r = feed(js("initial"), req(**kw))
+        assert r["model"]["queue"] == [] and r["close"] is True and r["reply"] == ""
+
+
+@pytest.mark.parametrize("command", ["echo a; rm b", "ls -la /home/u/caf\u00e9", "printf '\\n'", "echo \u65e5\u672c \U0001f600"])
+def test_ordinary_single_line_commands_are_shown_unchanged(command):
+    assert feed(js("initial"), req(command=command))["model"]["queue"][0]["summary"] == command
 
 
 def test_command_longer_than_the_card_shows_is_never_queued():
@@ -213,6 +221,16 @@ def test_a_click_routes_respond_only_for_the_head_id_and_only_after_the_guard():
     assert early is False
     assert js("respond", m, "aaaaaaaa", "allow")["ok"] is True
     assert js("respond", m, "bbbbbbbb", "allow")["ok"] is False
+
+
+def test_press_and_release_must_be_on_the_same_request():
+    g = js("guardSeen", js("guardInitial"), "aaaaaaaa", 1000)
+    armed = js("armPress", g, "aaaaaaaa", 2000)
+    assert armed == "aaaaaaaa" and js("releaseOk", armed, g, "aaaaaaaa", 2100) is True
+    g2 = js("guardSeen", g, "bbbbbbbb", 2050)                   # swapped while the button is held
+    assert js("releaseOk", armed, g2, "bbbbbbbb", 9000) is False
+    assert js("armPress", g, "aaaaaaaa", 1100) == ""            # pressed inside the guard window
+    assert js("releaseOk", "", g, "aaaaaaaa", 9000) is False    # canceled, or never armed
 
 
 OPENERS = re.compile(r"\b(send|summon|openPage)\s*\(")
