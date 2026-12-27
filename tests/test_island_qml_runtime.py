@@ -47,6 +47,8 @@ class Box:
         qml = """import QtQuick
 import QtQuick.Window
 import Quickshell
+import Quickshell.Io
+import QtTest
 import "island" as I
 ShellRoot {
   id: t
@@ -170,6 +172,57 @@ def test_a_failed_save_is_retried_with_the_same_snapshot(box):
     assert [e["title"] for e in json.loads(box.inbox.read_text())["items"]] == ["fresh"]
 
 
+def saver(box, before: str) -> None:
+    """Puts `before` in front of the real save helper."""
+    fake = box.root / "bin/island-inbox"
+    fake.write_text(f"import os, runpy, sys, time\n{before}\n"
+                    f"runpy.run_path({str(PLUGIN / 'bin/island-inbox')!r}, run_name='__main__')\n")
+    box.helpers = fake.parent
+
+
+ADDER = NOTIFS + """
+  function add(id) { n.model = { items: [{ id: id, appName: "A", title: "t" + id, body: "", urgency: "normal", at: 2, read: false, hasDefault: false }].concat(n.model.items),
+                                 held: n.model.held, quiet: n.model.quiet, focus: n.model.focus } }
+  function titles() { return n.rows.map(function (e) { return e.title }) }"""
+
+
+def titles(box) -> list[str]:
+    return [e["title"] for e in json.loads(box.inbox.read_text())["items"]]
+
+
+def test_a_change_made_during_a_slow_save_is_written_after_it(box):
+    saver(box, "time.sleep(1)")
+    box.run(ADDER, "[500, () => t.add('1')], [600, () => t.add('2')], [2900, () => {}]")
+    assert titles(box) == ["t2", "t1"]
+
+
+def test_reopening_the_gate_during_a_slow_save_keeps_the_newer_entries(box):
+    box.store({"v": 1, "items": [stored(1, "old")]})
+    saver(box, "time.sleep(1)")
+    out, _ = box.run(ADDER, """[500, () => t.add('1')], [600, () => { t.add('2'); n.gate = false }], [50, () => { n.gate = true }],
+      [250, () => { t.out.titles = t.titles() }], [2900, () => {}]""")
+    assert out["titles"] == ["t2", "t1", "old"] and titles(box) == ["t2", "t1", "old"]
+
+
+def test_failing_saves_are_retried_ever_more_slowly(box):
+    count = box.root / "tries"
+    saver(box, f"open({str(count)!r}, 'a').write('x'); sys.exit(1)")
+    out, _ = box.run(ADDER, "[500, () => t.add('1')], [3600, () => { t.out.kept = n.unsaved !== '' }]")
+    assert out["kept"] is True and count.read_text() == "xx"  # at once and after 1 s; the next waits 5 s
+
+
+def test_a_corrupt_inbox_is_left_alone_until_it_can_be_read(box):
+    box.store({})
+    box.inbox.write_text('{"v": 1, "items": [{"id"')
+    fixed = json.dumps({"v": 1, "items": [stored(1, "old")]})
+    out, _ = box.run(ADDER + f"""
+  FileView {{ id: fix; path: n.inboxPath; preload: false; blockLoading: true }}
+  function repair() {{ fix.setText({json.dumps(fixed)}) }}""", """[500, () => t.add('1')], [900, () => { t.out.live = t.titles(); t.out.text = fix.text(); n.gate = false; t.repair() }],
+      [400, () => { n.gate = true }], [400, () => t.add('2')], [900, () => {}]""")
+    assert out["live"] == ["t1"] and out["text"] == '{"v": 1, "items": [{"id"'
+    assert titles(box) == ["t2", "old"]  # saving resumes once the file is readable again
+
+
 def test_held_entries_released_at_load_are_stored_as_released(box):
     box.store({"v": 1, "quiet": False, "items": [], "held": [stored(1, "waiting")]})
     box.run(NOTIFS, "[1500, () => {}]")
@@ -219,6 +272,14 @@ def test_every_shelf_file_can_be_scrolled_into_view(box):
                     t.out.above = l.mapToItem(p, 0, 0).y >= 0; t.out.inside = l.mapToItem(p, 0, l.height).y <= p.height }],
       [50, () => { t.isl = t.files(4) }], [100, () => { t.out.top = t.flick().contentY }]""")
     assert out == {"rows": 4, "below": True, "above": True, "inside": True, "top": 0}
+
+
+def test_a_high_resolution_wheel_moves_one_row_per_notch(box):
+    out, _ = box.run(SHELF + "\n  TestEvent { id: ev }", """[100, () => { t.isl = t.files(6); p.height = p.heightFor(p.count()) }],
+      [200, () => { for (var i = 0; i < 4; i++) ev.mouseWheel(p, 50, 50, Qt.NoButton, Qt.NoModifier, 0, -15, -1) }],
+      [300, () => { t.out.half = t.flick().contentY; for (var i = 0; i < 4; i++) ev.mouseWheel(p, 50, 50, Qt.NoButton, Qt.NoModifier, 0, -15, -1) }],
+      [400, () => { t.out.notch = t.flick().contentY === p.rowStep }]""")
+    assert out == {"half": 0, "notch": True}
 
 
 def test_steps_that_arrive_later_have_room_on_the_agents_page(box):

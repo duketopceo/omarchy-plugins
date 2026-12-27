@@ -309,6 +309,12 @@ function _entry(e) {
   return out
 }
 
+// Whether stored text can be read as an inbox. An empty file holds no history.
+function readable(text) {
+  if (String(text).trim() === "") return true
+  try { var o = JSON.parse(String(text)); return o !== null && typeof o === "object" && !Array.isArray(o) } catch (err) { return false }
+}
+
 function parse(text) {
   var o
   try { o = JSON.parse(String(text === undefined || text === null ? "" : text)) } catch (err) { return initial() }
@@ -333,5 +339,5 @@ if (typeof module !== "undefined") module.exports = {
   MAX_ITEMS: MAX_ITEMS, PRIORITY: PRIORITY, GLYPH: GLYPH, SET_COMMAND: SET_COMMAND, UNSET_COMMAND: UNSET_COMMAND,
   initial: initial, ownership: ownership, plain: plain, normalize: normalize, receive: receive, setFocus: setFocus,
   heldCount: heldCount, unreadCount: unreadCount, live: live, markRead: markRead, dismiss: dismiss, clearAll: clearAll,
-  noAction: noAction, banner: banner, saveRetryMs: saveRetryMs, serialize: serialize, parse: parse
+  noAction: noAction, banner: banner, saveRetryMs: saveRetryMs, serialize: serialize, readable: readable, parse: parse
 }

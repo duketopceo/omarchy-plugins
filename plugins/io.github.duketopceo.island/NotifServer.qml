@@ -77,12 +77,19 @@ Scope {
 
   // Only a missing file means "no history". After any other failure the inbox
   // runs in memory and the file is left alone, so history is never overwritten.
+  // The same goes for a file that is there but is not an inbox.
   function beginFailed(error) {
-    if (error !== FileViewError.FileNotFound && src.unsaved === "") {
-      src.storable = false
-      console.warn("island inbox: could not read the stored inbox (" + FileViewError.toString(error) + "); not saving over it")
-    }
+    if (error !== FileViewError.FileNotFound) src.keepFile(FileViewError.toString(error))
     src.begin("")
+  }
+  function beginLoaded(text) {
+    if (!Notifs.readable(text)) src.keepFile("not valid JSON")
+    src.begin(text)
+  }
+  function keepFile(why) {
+    if (src.unsaved !== "") return   // a full newer snapshot of it is in hand
+    src.storable = false
+    console.warn("island inbox: could not read the stored inbox (" + why + "); not saving over it")
   }
 
   function showBanner(entry) {
@@ -202,7 +209,7 @@ Scope {
     id: inboxFile
     path: src.gate ? src.inboxPath : ""
     printErrors: false
-    onLoaded: src.begin(inboxFile.text())
+    onLoaded: src.beginLoaded(inboxFile.text())
     onLoadFailed: function (error) { src.beginFailed(error) }
   }
 

@@ -29,8 +29,9 @@ Item {
 
   // One wheel notch moves one row.
   readonly property int rowStep: page.rowH + page.gap
+  property real wheelPart: 0
   readonly property real maxScroll: Math.max(0, flick.contentHeight - flick.height)
-  onVisibleChanged: if (page.visible) { wheelAnim.stop(); flick.contentY = 0 }
+  onVisibleChanged: if (page.visible) { wheelAnim.stop(); page.wheelPart = 0; flick.contentY = 0 }
   // Removed or expired rows must not leave the list scrolled past its end.
   onMaxScrollChanged: if (flick.contentY > page.maxScroll) { wheelAnim.stop(); flick.contentY = page.maxScroll }
 
@@ -53,9 +54,13 @@ Item {
           flick.contentY = Math.max(0, Math.min(page.maxScroll, flick.contentY - event.pixelDelta.y))
           return
         }
-        if (event.angleDelta.y === 0) return
+        // 120 is one notch; a high-resolution wheel sends it in small parts.
+        page.wheelPart += event.angleDelta.y
+        var notches = page.wheelPart > 0 ? Math.floor(page.wheelPart / 120) : Math.ceil(page.wheelPart / 120)
+        if (notches === 0) return
+        page.wheelPart -= notches * 120
         var base = wheelAnim.running ? wheelAnim.to : flick.contentY
-        var to = Math.max(0, Math.min(page.maxScroll, base - (event.angleDelta.y > 0 ? 1 : -1) * page.rowStep))
+        var to = Math.max(0, Math.min(page.maxScroll, base - notches * page.rowStep))
         wheelAnim.stop()
         wheelAnim.from = flick.contentY
         wheelAnim.to = to
