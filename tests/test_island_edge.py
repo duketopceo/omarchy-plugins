@@ -130,11 +130,12 @@ def test_readme_documents_edge_light_blur_rule_and_changes():
     assert "0.7.0" in t and "edge light" in t.lower() and "background blur" in t.lower()
 
 
-def test_version_is_070_in_manifest_and_catalog():
-    assert json.loads((PLUGIN / "manifest.json").read_text())["version"] == "0.7.0"
+def test_version_is_080_in_manifest_and_catalog():
+    assert json.loads((PLUGIN / "manifest.json").read_text())["version"] == "0.8.0"
     cat = json.loads((ROOT / "catalog.json").read_text())
     entry = [p for p in cat["plugins"] if p["id"] == "io.github.duketopceo.island"][0]
-    assert entry["version"] == "0.7.0"
+    assert entry["version"] == "0.8.0"
+    assert entry["kinds"] == ["service", "bar-widget"]
 
 
 def test_review_scorecard_records_070():

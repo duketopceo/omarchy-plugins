@@ -1,9 +1,8 @@
 # Island
 
-A pill at the top center of every screen. It shows the time and what is
-happening now, opens into a card when the pointer rests on it, and closes on
-its own when the pointer leaves. On MacBook panels it sits on the camera
-cutout; on other screens it is a virtual pill of the same shape.
+Island lives in the center of the Omarchy bar. Its pill shows the time and
+what is happening now; the card drops from it when the pointer rests on it or
+you click it, and closes on its own when the pointer leaves.
 
 P1 is the shell (pill, hover open and close, fixed-size card, fullscreen
 step-aside, settings). P2 adds the live activities below. 0.3.0 brings it
@@ -15,7 +14,67 @@ shortcuts. 0.6.0 answers Claude Code permission prompts from the card, shows
 each Claude session's latest steps, counts down `omarchy-reminder`, keeps a
 file shelf, offers an opt-in notification inbox, and lets your scripts post
 display-only live activities (see Claude Code hooks and Scripting). 0.7.0 is a
-redesign (see What changed in 0.7.0).
+redesign (see What changed in 0.7.0). 0.8.0 moves Island into the bar (see What
+changed in 0.8.0).
+
+## What changed in 0.8.0
+
+- Island is part of the bar, not a window above it. The plugin is now a service
+  (all sources, settings and IPC) plus a bar widget that draws the pill in the
+  bar's `center` section. Place it once:
+
+  ```sh
+  omarchy bar put io.github.duketopceo.island center
+  ```
+
+  Without the widget on the bar nothing shows except an IPC-summoned card
+  (`qs -p /usr/share/omarchy/shell ipc call island open settings`).
+- The card and alerts drop from the pill, opening any other bar panel closes
+  Island, and Island closes when another bar panel opens.
+- Notched laptop screen: Omarchy draws the bar's center section beside the
+  right section there (not at the camera), so the pill sits there as a plain
+  capsule with no camera ears. External screens keep it at the true center.
+- Split pill: a second live activity pulls out of the pill as its own capsule
+  and rejoins it when it ends (one liquid body; reduce motion crossfades).
+  Tapping it opens Music, Inbox, Agents or Home with that activity on top.
+- Album-art wash on the Home media hero as well as the open player, dimmed when
+  needed to keep text at 4.5:1.
+- Clipboard on Home: the three newest text clips from CopyQ, read through the
+  `lukedaduke.copyq` plugin (API-key shaped clips stay in its hot vault). Click a
+  clip to copy it again, or the header to open the CopyQ overlay. Settings,
+  Pages, Clipboard (on by default; hidden when that plugin is not installed).
+- Background blur now reaches the card on every screen, the notched one
+  included (see Background blur).
+- AI digest (opt-in, off by default): see AI digest.
+- Island stroke icons everywhere, and grouped inset sections on every page.
+
+### AI digest
+
+Settings, Pages, "AI digest" (off by default) adds a Digest page that sums up
+the Inbox and today's calendar in a few lines, on demand (Make digest) or on a
+schedule. It calls OpenRouter with a key from omaseal (`openrouter/<account>`,
+read at call time, sent only in the request's Authorization header). What is
+sent: the newest 30 inbox items as sender plus the first 80 characters, with
+links, 4 to 10 digit codes and key-shaped strings replaced, and today's event
+titles and times; apps you exclude are left out. A daily spend cap is checked
+against each call's worst case before it is made, and a reply without a cost
+counts as the whole cap. Options go in Island's `shell.json` entry:
+
+```json
+{ "id": "io.github.duketopceo.island", "digests": true,
+  "digest": { "cap": 0.05, "model": "google/gemini-2.5-flash-lite", "account": "island",
+              "schedule": "manual", "everyHours": 6, "excludeApps": ["1Password"] } }
+```
+
+`cap` is dollars per day (at most 1); `schedule` is `manual` or `every_hours`
+(at least 1 hour). The Inbox only fills while Island owns notifications (see
+the notification inbox), so with that off a digest covers the calendar only.
+
+Pending owner checks for 0.8.0 (live desktop, not verified here): hover and
+click open from the bar pill and the card stays open moving onto it; another
+bar panel closes Island; the split pill with music plus a timer; the art wash
+with bright album art; the Clipboard copy-back; blur with your rule on the
+laptop screen; a real digest (costs money).
 
 ## What changed in 0.7.0
 
