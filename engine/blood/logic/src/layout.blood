@@ -1,0 +1,155 @@
+namespace logic
+
+const COMPACT_H: f64 = 28.0
+const COMPACT_MIN_W: f64 = 220.0
+const EAR_CAP: f64 = 56.0
+const SCREEN_MARGIN: f64 = 16.0
+const CARD_W: f64 = 720.0
+const CARD_H: f64 = 380.0
+const VIRTUAL_CAMERA_W: f64 = 160.0
+const MATCH_TOLERANCE: f64 = 4.0
+const FALLBACK_FRACTION: f64 = 0.12
+
+const EAR_MIN: f64 = 56.0
+const EAR_MAX: f64 = 120.0
+const BUBBLE_GAP: f64 = 6.0
+const DOT_SLOT: f64 = 26.0
+const MEDIA_EAR_MIN: f64 = 36.0
+const MEDIA_GAP: f64 = 16.0
+
+/// Camera width in physical pixels by Apple model number; `.Some(0)` has no notch.
+fn camera_of_model(model: i64) -> Option<f64> {
+    match model {
+        314 | 316 | 414 | 416 | 504 | 514 | 516 | 604 | 614 | 616 => .Some(372.0),
+        413 | 415 | 613 | 615 | 713 | 715 => .Some(322.0),
+        293 | 313 | 493 => .Some(0.0),
+        _ => .None,
+    }
+}
+
+fn camera_of_panel(width: f64) -> f64 {
+    if width == 3024.0 || width == 3456.0 { return 372.0 }
+    if width == 2560.0 || width == 2880.0 { return 322.0 }
+    round_half_up(width * FALLBACK_FRACTION)
+}
+
+/// in: screen w, h, physical w, h, model, override, n, then n of (named, w, h, top)
+/// out: has cutout, cutout top, camera, pill w, pill h, ear, card w, card h
+pub fn geom(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() < 7 || out.len() < 8 { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let .Some(n) = whole(input[6]) else { return BAD_VALUE }
+    let .Some(model) = whole(input[4]) else { return BAD_VALUE }
+    if n < 0 || n > 32 || input.len() != 7 + 4 * n.to_u64() { return BAD_SHAPE }
+    let sw = input[0]
+    let pw = input[2]
+    let rotated = (pw >= input[3]) != (sw >= input[1])
+    let found = false
+    let cut_w: f64 = 0.0
+    let cut_top: f64 = 0.0
+    if !rotated {
+        for i in 0..n.to_u64() {
+            let at = 7 + 4 * i
+            if !found && is_set(input[at])
+                && std.f64.abs(input[at + 1] - pw) <= MATCH_TOLERANCE
+                && std.f64.abs(input[at + 2] - input[3]) <= MATCH_TOLERANCE {
+                found = true
+                cut_w = input[at + 1]
+                cut_top = input[at + 3]
+            }
+        }
+    }
+    let physical: f64 = if found { camera_of_model(model) ?? camera_of_panel(cut_w) } else { 0.0 }
+    let has_cutout = physical > 0.0
+    let scale: f64 = if sw > 0.0 && pw > 0.0 { pw / sw } else { 1.0 }
+    let camera: f64 = if input[5] > 0.0 {
+        round_half_up(input[5])
+    } else if has_cutout {
+        round_half_up(physical / scale)
+    } else {
+        VIRTUAL_CAMERA_W
+    }
+    let wanted = std.f64.max(COMPACT_MIN_W, camera + 2.0 * EAR_CAP)
+    let width = std.f64.max(0.0, std.f64.min(wanted, sw - SCREEN_MARGIN))
+    out[0] = flag(has_cutout)
+    out[1] = if has_cutout { cut_top } else { 0.0 }
+    out[2] = camera
+    out[3] = width
+    out[4] = COMPACT_H
+    out[5] = std.f64.max(0.0, std.f64.min(EAR_CAP, std.f64.floor((width - camera) / 2.0)))
+    out[6] = std.f64.min(CARD_W, sw - SCREEN_MARGIN)
+    out[7] = CARD_H
+    8
+}
+
+/// in: camera, pill h, has cutout, wanted ear, dots, media, bubble, has screen, screen w
+/// out: w, h, ear, text w, dot slot, has bubble, bubble offset, bubble size
+pub fn pill(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 9 || out.len() < 8 { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let camera = input[0]
+    let height = input[1]
+    let dots = input[4] > 0.0
+    let slot: f64 = if dots { DOT_SLOT } else { 0.0 }
+    let tight = is_set(input[5]) && !is_set(input[2]) && !dots
+    let least: f64 = if tight { MEDIA_EAR_MIN } else { EAR_MIN }
+    let ear = std.f64.max(least, std.f64.min(EAR_MAX, input[3] + slot))
+    let width: f64 = if tight { 2.0 * ear + MEDIA_GAP } else { std.f64.max(COMPACT_MIN_W, camera + 2.0 * ear) }
+    if is_set(input[7]) {
+        width = std.f64.max(0.0, std.f64.min(width, input[8] - SCREEN_MARGIN))
+    }
+    let middle: f64 = if tight { MEDIA_GAP } else { camera }
+    ear = std.f64.min(EAR_MAX, std.f64.floor((width - middle) / 2.0))
+    let bubble = is_set(input[6])
+    out[0] = width
+    out[1] = height
+    out[2] = ear
+    out[3] = std.f64.max(0.0, ear - slot)
+    out[4] = slot
+    out[5] = flag(bubble)
+    out[6] = if bubble { width + BUBBLE_GAP } else { 0.0 }
+    out[7] = if bubble { height } else { 0.0 }
+    8
+}
+
+/// Room for something centered on `center` that keeps `gap` from both neighbours.
+/// in: center, left neighbour's end, right neighbour's start, gap
+/// out: room
+pub fn room(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 4 || out.len() < 1 { return BAD_SHAPE }
+    if !all_finite(input) || input[3] < 0.0 { return BAD_VALUE }
+    let side = std.f64.min(input[0] - input[1], input[2] - input[0]) - input[3]
+    out[0] = std.f64.max(0.0, 2.0 * side)
+    1
+}
+
+/// Which form fits: 3 full, 2 short, 1 icon, 0 hidden. It shrinks at once, and
+/// grows only with `margin` to spare, so a pixel either way never flickers.
+/// in: room, form now (-1 for none yet), full w, short w, icon w, margin
+/// out: form, width
+pub fn fit(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 6 || out.len() < 2 { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let .Some(now) = whole(input[1]) else { return BAD_VALUE }
+    if now < -1 || now > 3 { return BAD_VALUE }
+    if input[4] <= 0.0 || input[3] < input[4] || input[2] < input[3] || input[5] < 0.0 { return BAD_VALUE }
+    let widths: [f64; 4] = [0.0, input[4], input[3], input[2]]
+    let form: i64 = 0
+    for i in 1..4u64 {
+        let spare: f64 = if now >= 0 && i.to_i64() > now { input[5] } else { 0.0 }
+        if widths[i] + spare <= input[0] { form = i.to_i64() }
+    }
+    out[0] = form.to_f64()
+    out[1] = widths[form.to_u64()]
+    2
+}
+
+/// in: band, pad, content, gap, page row, max, min
+/// out: card height
+pub fn card_height(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 7 || out.len() < 1 { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let h = input[0] + input[1] + input[2] + input[3] + input[4] + input[1]
+    out[0] = std.f64.min(input[5], std.f64.max(input[6], std.f64.ceil(h)))
+    1
+}

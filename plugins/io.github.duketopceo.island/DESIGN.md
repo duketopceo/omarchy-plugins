@@ -1000,3 +1000,296 @@ Compact body (37 columns). Text row, then the edge light row inside the rim:
 
 Every card page shares one frame: the 28 px band (the compact pill row) on top, the page content, then a 28 px chip row at the bottom with the page chips (at most six, `Pages.MAX_CHIPS`, More always last), the Do Not Disturb bell and the pin. The inset is 18 px on all sides and the chip row is separated from the content by one 8 px gap. Chips are capsules; the current chip uses `Style.selectedFill`.
 
+---
+
+# Island 0.8 in the bar (proposed)
+
+Approval: pending owner review. No QML changes until it is given.
+
+Everything above stays the 0.7.0 contract. This part changes where the closed Island lives and how the card is arranged. Spacing, type, motion, state fills and theme colours carry over unchanged.
+
+## 0.8 Closed: the pill is part of the bar
+
+The pill is a bar widget inside Omarchy's bar. It no longer floats above it. It is 28 px high, or as high as the bar when the bar is lower: Omarchy's own default is 26 px. Bar rows below are 100 columns wide, shortened from the real screen.
+
+No notch, or an external screen. The pill is centered on the screen:
+
+```text
+[1] 2 3 4                        (12:41   [art] Song title    ||| )               [wifi] [vol] [bat]
+```
+
+Notched MacBook. The pill wraps the camera, and nothing is drawn under it:
+
+```text
+[1] 2 3 4                      (12:41   #### camera ####   [g] 2:41)              [wifi] [vol] [bat]
+```
+
+If the live trial on issue #101 fails, the notched screen uses Omarchy's own placement, beside the right-hand widgets:
+
+```text
+[1] 2 3 4                                 #### camera ####     (12:41  [g] 2:41)  [wifi] [vol] [bat]
+```
+
+The pill shows the time on the left, as it does now. The stock clock is hidden the same way as in 0.7.0: the owner of the desktop runs `omarchy plugin disable omarchy.clock`. Island still never edits the bar.
+
+## 0.8 Closed: when room runs out
+
+Each screen is measured on its own. The pill steps down at once and steps back up only with 12 px to spare, so it never flickers.
+
+| Step | Shows | Drawn as |
+|---|---|---|
+| full | time, icon, title | `(12:41   [art] Song title    ||| )` |
+| short | time, icon | `(12:41  [art])` |
+| icon | the icon alone, or the time when nothing is live | `([art])` |
+| hidden | nothing, only when an icon does not fit either | |
+
+On a notched screen each step keeps clear of the camera:
+
+| Step | Drawn as |
+|---|---|
+| full | `(12:41   #### camera ####   [g] 2:41)` |
+| short | `(12:41   #### camera ####   [g])` |
+| icon | `(#### camera ####   [g])` |
+| hidden | nothing |
+
+When neighbouring widgets cannot be measured, the pill stays at the icon step.
+
+## 0.8 Closed: second activity
+
+A second live activity gets its own round bubble, 6 px from the pill as shipped today, inside the bar. It goes first when room runs out.
+
+```text
+[1] 2 3 4                   (12:41   [art] Song title    ||| ) ([timer])          [wifi] [vol] [bat]
+```
+
+## 0.8 Closed: alerts
+
+An alert is the one thing that may drop below the bar while the card is closed. It opens from the pill, keeps its 0.7.0 size of 360 x 76 px, and leaves by itself.
+
+## 0.8 Card frame
+
+- Opens directly under the pill, on the screen that was clicked. A key binding opens it on the focused screen; Escape closes it.
+- One row of icon tabs at the bottom. The current tab is filled. There are seven tabs, one more than the 0.7.0 limit of six, because icons are narrower than words. The other pages (Inbox, Shots, Messages, Dayflow, Settings) are under `[more]`.
+- The 0.7.0 type scale stays. A page uses at most three of its sizes, and labels differ by colour rather than by smaller text.
+- Groups are separated by space. A box is used only for something that can be pressed.
+- The card is as tall as its content, up to 380 px.
+
+## 0.8 Page: Home
+
+One main thing, then what is next. Nothing is repeated between rows.
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  [art]   Song title                                                                      │
+│          Artist                                               [prev]   [pause]   [next]  │
+│          ━━━━━━━━━━━━━━━━━━━━━━━━━━━──────────────────────────────   1:52 / 3:40         │
+│                                                                                          │
+│                                                                                          │
+│  next                                                                                    │
+│  Design review                                                         14:00   ( Join )  │
+│  Call mum                                                                         18:00  │
+│                                                                                          │
+│  ( DND )   ( Mute mic )   ( Timer 5:00 )                                                 │
+│                                                                                          │
+│  ((home))   [music]    [agents]    [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Nothing playing and nothing planned:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  Nothing planned                                                                         │
+│                                                                                          │
+│  ( DND )   ( Mute mic )   ( Timer 5:00 )                                                 │
+│                                                                                          │
+│  ((home))   [music]    [agents]    [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Page: Music
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  ╭────────────╮   Song title                                                             │
+│  │            │   Artist, Album                                                          │
+│  │    art     │                                                                          │
+│  │            │   ━━━━━━━━━━━━━━━━━━━━━━━━━━───────────────────   1:52 / 3:40            │
+│  │            │                                                                          │
+│  ╰────────────╯   [shuffle]   [prev]   [pause]   [next]   [repeat]                       │
+│                                                                                          │
+│  player                                                                                  │
+│  (( Spotify ))   ( Firefox )                                                             │
+│                                                                                          │
+│  playing on                                                                              │
+│  (( Speakers ))   ( Headphones )   ( HDMI )               volume  ━━━━━━━━━━──────  62%  │
+│                                                                                          │
+│   [home]   ((music))   [agents]    [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Per-app volume opens in place of the player and output rows, from the volume label:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  volume by app                                                                           │
+│  Spotify                                                      ━━━━━━━━━━━━━━──────  70%  │
+│  Firefox                                                      ━━━━━━━━────────────  40%  │
+│  Discord                                                      ━━━━━━━━━━━━━━━━━━━━ 100%  │
+│                                                                                          │
+│  ( Back )                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Lyrics, when turned on, use the same place. The current line is in the main text colour:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  The line before this one                                                                │
+│  The line being sung now                                                                 │
+│  The line after this one                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Page: Agents
+
+Whoever is waiting for an answer comes first.
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  needs you                                                                               │
+│  [!]  claude   island-ui                            wants to run a command   ( Review )  │
+│                                                                                          │
+│  working                                                                                 │
+│  [.]  codex   pace-api                                                            4 min  │
+│  [.]  opencode   site                                                            12 min  │
+│                                                                                          │
+│  done                                                                                    │
+│  [ok] claude   docs                                                           3 min ago  │
+│                                                                                          │
+│   [home]    [music]   ((agents))   [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Review opens the 0.7.0 permission card, which shows the whole request.
+
+## 0.8 Page: Reminders and Todo
+
+One box for both: words with a time become a reminder, anything else becomes a task.
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
+│  │ call mum 6pm                                                                       │  │
+│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
+│  Reminder, today 18:00                                                          ( Add )  │
+│                                                                                          │
+│  reminders                                                                               │
+│  Water plants                                                        every Friday 09:00  │
+│                                                                                          │
+│  todo                                                                                    │
+│  [ ]  Send the roof quote                                                  due tomorrow  │
+│  [ ]  Order filament                                                                     │
+│  [x]  Book the van                                                                       │
+│                                                                                          │
+│   [home]    [music]    [agents]   ((todo))   [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+The line under the box says what was understood before anything is saved.
+
+A timer or stopwatch is started from Home and shows there while it runs:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  [stopwatch]   04:12.6                                  ( Lap )   ( Pause )   ( Reset )  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Page: Shelf
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  [pdf]   [png]   [zip]   [dir]                                                           │
+│  quote   roof    logs    photos                                                          │
+│                                                                                          │
+│                                                                                          │
+│  1 selected                                                                              │
+│  ( Copy to... )   ( Move to... )   ( Remove )                                            │
+│                                                                                          │
+│   [home]    [music]    [agents]    [todo]   ((shelf))   [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Empty: "Drop files here". Copy is the default. An item leaves the shelf only after a move has finished.
+
+## 0.8 Page: System
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  Battery                                                          82%   3 h 10 min left  │
+│  Processor                                                                          12%  │
+│  Memory                                                                             41%  │
+│  Disk                                                                       212 GB free  │
+│                                                                                          │
+│  ( Wi-Fi )   ( Bluetooth )   ( Night light )   ( Keep awake )                            │
+│                                                                                          │
+│   [home]    [music]    [agents]    [todo]    [shelf]   ((system)) [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Page: More
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  ( [inbox] Inbox )       ( [shots] Shots )       ( [msg] Messages )                      │
+│                                                                                          │
+│  ( [cal] Dayflow )       ( [gear] Settings )                                             │
+│                                                                                          │
+│   [home]    [music]    [agents]    [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Unchanged
+
+The alert, the permission card, Inbox, Shots, Messages, Dayflow and Settings keep their 0.7.0 layouts and get only the new frame and tab row.

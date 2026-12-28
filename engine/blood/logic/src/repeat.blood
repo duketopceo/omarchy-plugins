@@ -1,0 +1,113 @@
+namespace logic
+
+/// 31 December 9999, in days since 1970.
+const LAST_DAY: i64 = 2932896
+
+@derive(Copy)
+pub struct Date { y: i64, m: i64, d: i64 }
+
+pub fn leap(y: i64) -> bool { (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 }
+
+pub fn month_length(y: i64, m: i64) -> i64 {
+    match m {
+        2 => if leap(y) { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    }
+}
+
+/// Days since 1970 of a date from year 1970 on.
+pub fn day_of(t: Date) -> i64 {
+    let y = if t.m <= 2 { t.y - 1 } else { t.y }
+    let era = y / 400
+    let of_era = y - era * 400
+    let shifted = if t.m > 2 { t.m - 3 } else { t.m + 9 }
+    let of_year = (153 * shifted + 2) / 5 + t.d - 1
+    era * 146097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719468
+}
+
+pub fn date_of(day: i64) -> Date {
+    let z = day + 719468
+    let era = z / 146097
+    let doe = z - era * 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let d = doy - (153 * mp + 2) / 5 + 1
+    let m = if mp < 10 { mp + 3 } else { mp - 9 }
+    let y = yoe + era * 400
+    Date { y: if m <= 2 { y + 1 } else { y }, m, d }
+}
+
+/// 0 is Monday.
+pub fn weekday(day: i64) -> i64 { (day + 3) % 7 }
+
+/// The days a repeat falls on. A day a month or year does not have is skipped,
+/// as calendars do: the 31st, or 29 February.
+/// in: every (0 day, 1 week, 2 month, 3 year), interval, count (0 for no end),
+///     has until, until day, weekdays (1 Monday .. 64 Sunday; 0 for the first day's),
+///     first day, from day
+/// out: days since 1970, in order, as many as fit
+pub fn repeat(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 8 || out.len() < 1 { return BAD_SHAPE }
+    let v: [i64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    for i in 0..8u64 {
+        let .Some(w) = whole(input[i]) else { return BAD_VALUE }
+        v[i] = w
+    }
+    let every = v[0]
+    let interval = v[1]
+    let count = v[2]
+    let mask = v[5]
+    let first = v[6]
+    let from = v[7]
+    if every < 0 || every > 3 || interval < 1 || interval > 999 || count < 0 || count > 10000 { return BAD_VALUE }
+    if mask < 0 || mask > 127 || first < 0 || first > LAST_DAY || from < 0 || from > LAST_DAY { return BAD_VALUE }
+    let end = if v[3] > 0 { std.num.min(v[4], LAST_DAY) } else { LAST_DAY }
+    let days = if every == 1 && mask != 0 { mask } else { 1i64 << weekday(first) }
+    let start = date_of(first)
+    let week = first - weekday(first)
+    // A counted repeat is counted from its first day; the others can begin near `from`.
+    let k: i64 = 0
+    if count == 0 && from > first {
+        let length: i64 = match every { 0 => 1, 1 => 7, 2 => 31, _ => 366 }
+        k = std.num.max((from - first) / (length * interval) - 1, 0)
+    }
+    let seen: i64 = 0
+    let n: u64 = 0
+    while true {
+        let step = k * interval
+        k = k + 1
+        let base: i64 = -1
+        let span: i64 = 1
+        if every == 0 {
+            base = first + step
+            if base > end { break }
+        } else if every == 1 {
+            base = week + 7 * step
+            span = 7
+            if base > end { break }
+        } else {
+            let months = if every == 2 { start.m - 1 + step } else { start.m - 1 }
+            let y = if every == 2 { start.y + months / 12 } else { start.y + step }
+            let m = months % 12 + 1
+            if y > 9999 || day_of(Date { y, m, d: 1 }) > end { break }
+            if start.d > month_length(y, m) { span = 0 } else { base = day_of(Date { y, m, d: start.d }) }
+        }
+        for i in 0..span {
+            let day = base + i
+            let on = every != 1 || (days >> i) & 1 == 1
+            if on && day >= first {
+                if day > end || (count > 0 && seen >= count) { return n.to_i32() }
+                seen = seen + 1
+                if day >= from {
+                    out[n] = day.to_f64()
+                    n = n + 1
+                    if n == out.len() { return n.to_i32() }
+                }
+            }
+        }
+        if count > 0 && seen >= count { break }
+    }
+    n.to_i32()
+}

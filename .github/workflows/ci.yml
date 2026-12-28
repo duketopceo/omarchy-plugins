@@ -63,6 +63,61 @@ jobs:
       - name: Run tests
         run: python -m pytest tests/ -q
 
+  island-engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            blood: x86_64
+            sha256: 0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84
+          - os: ubuntu-24.04-arm
+            blood: arm64
+            sha256: 68a0dd09f4386ee8a39c4120857e015fc94afa1830ca98341bb7a0fb294b2249
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      REQUIRE_ENGINE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test deps
+        run: python -m pip install --quiet pytest pytest-xdist python-dateutil
+
+      - name: Check the Rust host
+        working-directory: engine/host
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
+
+      - name: Compare the committed core with the JavaScript
+        run: python -m pytest tests/test_island_engine.py -q -n auto
+
+      - name: Install Blood 0.0.25
+        env:
+          ARCHIVE: blood-0.0.25-linux-${{ matrix.blood }}.tar.gz
+          SHA256: ${{ matrix.sha256 }}
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/$ARCHIVE" "https://github.com/anomalyco/blood/releases/download/v0.0.25/$ARCHIVE"
+          echo "$SHA256  $RUNNER_TEMP/$ARCHIVE" | sha256sum --check
+          mkdir "$RUNNER_TEMP/blood"
+          tar xzf "$RUNNER_TEMP/$ARCHIVE" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends clang lld
+
+      - name: Rebuild the core from source
+        run: engine/build-core.sh
+
+      - name: Compare the rebuilt core with the JavaScript
+        run: |
+          cargo test --locked --manifest-path engine/host/Cargo.toml
+          python -m pytest tests/test_island_engine.py -q -n auto
+
   marketplace-drift:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest

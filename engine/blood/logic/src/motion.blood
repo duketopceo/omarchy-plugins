@@ -1,0 +1,69 @@
+namespace logic
+
+const SETTLE_EPS: f64 = 0.25
+const FRAME_S: f64 = 0.008333333333333333
+const NEAR_PX: f64 = 4.0
+const NEAR_V: f64 = 20.0
+
+@derive(Copy)
+pub struct Spring { x: f64, v: f64 }
+
+/// Exact position and speed after `dt` seconds, for a unit mass.
+fn advance(s: Spring, target: f64, dt: f64, duration: f64, bounce: f64) -> Spring {
+    if dt <= 0.0 { return s }
+    let w = std.f64.TAU / duration
+    let z = 1.0 - bounce
+    let e0 = s.x - target
+    if z >= 1.0 {
+        let b = s.v + w * e0
+        let decay = std.f64.exp(-w * dt)
+        return Spring { x: target + (e0 + b * dt) * decay, v: (b - w * (e0 + b * dt)) * decay }
+    }
+    let wd = w * std.f64.sqrt(1.0 - z * z)
+    let a = z * w
+    let c = (s.v + a * e0) / wd
+    let cs = std.f64.cos(wd * dt)
+    let sn = std.f64.sin(wd * dt)
+    let env = std.f64.exp(-a * dt)
+    Spring {
+        x: target + env * (e0 * cs + c * sn),
+        v: env * (-a * (e0 * cs + c * sn) + (-e0 * wd * sn + c * wd * cs)),
+    }
+}
+
+fn settled(s: Spring, target: f64) -> bool {
+    std.f64.abs(s.x - target) < SETTLE_EPS && std.f64.abs(s.v) * FRAME_S < SETTLE_EPS
+}
+
+fn sane(duration: f64, bounce: f64) -> bool { duration >= 0.01 && duration <= 10.0 && bounce >= 0.0 && bounce < 1.0 }
+
+/// in: x, v, target, dt, duration, bounce
+/// out: x, v, settled, near settled
+pub fn spring(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 6 || out.len() < 4 { return BAD_SHAPE }
+    if !all_finite(input) || !sane(input[4], input[5]) { return BAD_VALUE }
+    let s = advance(Spring { x: input[0], v: input[1] }, input[2], input[3], input[4], input[5])
+    out[0] = s.x
+    out[1] = s.v
+    out[2] = flag(settled(s, input[2]))
+    out[3] = flag(std.f64.abs(s.x - input[2]) <= NEAR_PX && std.f64.abs(s.v) < NEAR_V)
+    4
+}
+
+/// A whole move, one position per frame, ending exactly on the target.
+/// in: x, v, target, frame seconds, duration, bounce
+/// out: positions, the last one the target; refused if it does not settle in the frames there are
+pub fn curve(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() != 6 || out.len() < 1 { return BAD_SHAPE }
+    if !all_finite(input) || !sane(input[4], input[5]) || input[3] < 0.001 { return BAD_VALUE }
+    let start = Spring { x: input[0], v: input[1] }
+    for i in 0..std.num.min(out.len(), 2400) {
+        let s = advance(start, input[2], input[3] * (i + 1).to_f64(), input[4], input[5])
+        if settled(s, input[2]) {
+            out[i] = input[2]
+            return (i + 1).to_i32()
+        }
+        out[i] = s.x
+    }
+    BAD_VALUE
+}

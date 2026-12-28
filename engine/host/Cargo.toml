@@ -1,0 +1,24 @@
+[package]
+name = "island-engine"
+version = "0.8.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+description = "Island's engine: answers one JSON request per line, with its arithmetic in a sandboxed Blood module."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+wasmi = { version = "2.0.6", default-features = false, features = ["std", "validate", "auto-dispatch", "simd"] }
+
+[dev-dependencies]
+wat = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

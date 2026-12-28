@@ -1,0 +1,15 @@
+namespace island_core
+
+/// The only code here: one export for each function in `logic`.
+@export("island_geom") pub fn geom(input: [f64], mut out: [f64]) -> i32 { logic.geom(input, mut out) }
+@export("island_pill") pub fn pill(input: [f64], mut out: [f64]) -> i32 { logic.pill(input, mut out) }
+@export("island_room") pub fn room(input: [f64], mut out: [f64]) -> i32 { logic.room(input, mut out) }
+@export("island_fit") pub fn fit(input: [f64], mut out: [f64]) -> i32 { logic.fit(input, mut out) }
+@export("island_card_height") pub fn card_height(input: [f64], mut out: [f64]) -> i32 { logic.card_height(input, mut out) }
+@export("island_rank") pub fn rank(input: [f64], mut out: [f64]) -> i32 { logic.rank(input, mut out) }
+@export("island_todo_order") pub fn todo_order(input: [f64], mut out: [f64]) -> i32 { logic.todo_order(input, mut out) }
+@export("island_timer") pub fn timer(input: [f64], mut out: [f64]) -> i32 { logic.timer(input, mut out) }
+@export("island_timer_view") pub fn timer_view(input: [f64], mut out: [f64]) -> i32 { logic.timer_view(input, mut out) }
+@export("island_spring") pub fn spring(input: [f64], mut out: [f64]) -> i32 { logic.spring(input, mut out) }
+@export("island_curve") pub fn curve(input: [f64], mut out: [f64]) -> i32 { logic.curve(input, mut out) }
+@export("island_repeat") pub fn repeat(input: [f64], mut out: [f64]) -> i32 { logic.repeat(input, mut out) }
