@@ -46,5 +46,5 @@ def test_pure_black_notch_surfaces_stay_pure_black():
 def test_card_keeps_every_page_and_never_toggles_visible_on_the_current_page():
     text = qml("Card.qml")
     assert not re.search(r"visible:\s*card\.page\s*===", text)
-    assert len(re.findall(r"opacity:\s*card\.shownPage\s*===", text)) == 11
+    assert len(re.findall(r"opacity:\s*card\.shownPage\s*===", text)) == 12
     assert len(re.findall(r"Behavior on opacity", text)) >= 11

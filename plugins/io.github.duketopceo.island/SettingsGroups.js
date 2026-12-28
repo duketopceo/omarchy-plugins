@@ -32,7 +32,8 @@ var GROUPS = [
     { key: "shots", label: "Shots" },
     { key: "shelf", label: "Shelf" },
     { key: "clipboard", label: "Clipboard" },
-    { key: "notifications", label: "Inbox" }
+    { key: "notifications", label: "Inbox" },
+    { key: "digests", label: "AI digest" }
   ] },
   { id: "appearance", title: "Appearance", toggles: [
     { key: "sansFont", label: "Sans font" },
@@ -44,7 +45,7 @@ var GROUPS = [
 
 // Keys the toggles fall back to when no settings object is loaded yet: on, except the
 // two opt-in pages and the glass look (Settings.js DEFAULTS).
-var OFF_BY_DEFAULT = { agents: true, notifications: true, permissions: true, glass: true }
+var OFF_BY_DEFAULT = { agents: true, digests: true, notifications: true, permissions: true, glass: true }
 
 function defaultFor(key) { return OFF_BY_DEFAULT[key] !== true }
 

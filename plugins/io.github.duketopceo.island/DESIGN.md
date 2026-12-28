@@ -835,6 +835,28 @@ Content area 100 px tall (3 rows of the tile grid). The card resizes to fit it w
  ╰────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
+## Page: digest
+
+Opt-in (Settings, Pages, "AI digest"; off by default). A short AI summary of the Inbox and today's calendar, made by `bin/island-digest` through OpenRouter. The header holds the title, when the digest was made, and a Make digest button. The plate below shows the digest, at most five short lines. Listed on More while digests are on; promoted to a chip while a new digest is unread. Before sending, bodies are cut to 80 characters and links, codes and key-shaped strings are replaced; apps in `digest.excludeApps` are left out. A daily spend cap (`digest.cap`, default $0.05) is checked against the worst case of each call before it is made.
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  Digest                                              Made 11:40 AM   ( Make digest )     │
+│  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
+│  │  - Dana asked about lunch at noon                                                  │  │
+│  │  - Standup at 2:00 PM                                                              │  │
+│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+### Empty state
+
+Never made: "No digest yet" with the Make digest button. Nothing to summarise (no inbox items or events): "Nothing to summarise", and no call is made.
+
+### Source unavailable
+
+Key unavailable (omaseal locked or no `openrouter/<account>` entry): "OpenRouter key unavailable". Cap reached: "Daily spend cap reached". A failed call keeps the previous digest and says it failed. Generating disables the button.
+
 ## Page: inbox
 
 Notifications the Island received while it owns them, newest first, as many as fit (three rows of 64 px under a 28 px header). An empty page keeps room for the first one that arrives while it is open. The header carries the focus switch, `N held` while focus holds notifications, and Clear all. Each row is app and title over the body, its default action only when the sender declared one, and dismiss. Present only while the Island owns notifications.

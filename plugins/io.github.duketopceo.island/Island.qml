@@ -20,6 +20,7 @@ import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
 import "Clipboard.js" as Clipboard
+import "Digest.js" as Digest
 
 // The Island's service (the plugin's `service` entry point): loads settings and
 // the capability probe, creates one IslandWindow (card and alerts) per screen,
@@ -375,6 +376,58 @@ Item {
 
   // System: once at load (so the page sizes from real rows), then every 2 s
   // while a System page is open.
+  // ---- AI digest (0.8.0 U7): opt-in, off by default ----
+  // bin/island-digest owns the spend gate, redaction and the omaseal key; the
+  // payload goes over stdin, so notification text never appears in argv.
+  readonly property bool digestsOn: root.settings.digests === true
+  readonly property var digestConfig: Digest.config(root.shellText, root.pluginId)
+  property var digestReply: null
+  property var digestLast: null      // the last successful reply, kept through a failure
+  property double digestAt: 0        // when digestLast was made (ms epoch)
+  property bool digestUnread: false
+  readonly property bool digestRunning: digestProc.running
+  function makeDigest() {
+    if (!root.digestsOn || digestProc.running) return
+    var inbox = []
+    var rows = root.notifRows || []
+    for (var i = 0; i < rows.length && inbox.length < 30; i++)
+      inbox.push({ app: rows[i].appName, summary: rows[i].title, body: rows[i].body })
+    var agenda = []
+    var ev = root.settings.calendar === true ? Calendar.agenda(calendar.events, root.now.getTime(), 10) : []
+    for (var j = 0; j < ev.length; j++)
+      agenda.push({ title: ev[j].title, time: Qt.formatTime(new Date(ev[j].start), Qt.locale().timeFormat(Locale.ShortFormat)) })
+    digestProc.payload = JSON.stringify({ inbox: inbox, agenda: agenda, settings: root.digestConfig })
+    digestProc.running = true
+  }
+  Process {
+    id: digestProc
+    property string payload: ""
+    command: ["/usr/bin/python3", root.helperDir + "/island-digest", "run"]
+    stdinEnabled: true
+    onStarted: { digestProc.write(digestProc.payload); digestProc.stdinEnabled = false }
+    stderr: StdioCollector {}
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var reply = null
+        try { reply = JSON.parse(String(text)) } catch (e) { reply = { ok: false, reason: "failed" } }
+        root.digestReply = reply
+        if (reply && reply.ok === true) {
+          root.digestLast = reply
+          root.digestAt = Date.now()
+          root.digestUnread = !root.pageOpen("digest")
+        }
+      }
+    }
+    onExited: digestProc.stdinEnabled = true
+  }
+  // A schedule (every N hours, 1 hour floor) checks once a minute.
+  Timer {
+    interval: 60000
+    repeat: true
+    running: root.digestsOn && root.digestConfig.schedule === "every_hours"
+    onTriggered: if (Digest.due(root.digestAt, root.digestConfig.schedule, root.digestConfig.everyHours, Date.now())) root.makeDigest()
+  }
+
   // ---- clipboard (0.8.0 U5): the owner's CopyQ plugin, only while Home is open ----
   PollSource {
     id: clipboardSrc
@@ -604,14 +657,16 @@ Item {
     dayflow: root.dayflow !== null,
     shots: root.shots !== null,
     shelf: root.settings.shelf === true,
-    inbox: root.notifOwned
+    inbox: root.notifOwned,
+    digest: root.digestsOn
   })
   readonly property var pageLive: ({
     messages: root.messages.live,
     shots: More.shotsLive(root.shotsModel),
     dayflow: More.dayflowLive(root.dayflow),
     shelf: shelf.live,
-    inbox: notifs.live
+    inbox: notifs.live,
+    digest: root.digestUnread
   })
 
   onOpenedChanged: {
@@ -627,6 +682,7 @@ Item {
     if (root.pageOpen("home")) root.refreshWeather()
     if (root.pageOpen("shots")) root.markShotsSeen()
     if (root.pageOpen("inbox")) notifs.markRead()
+    if (root.pageOpen("digest")) root.digestUnread = false
   }
 
   // Every source's activity in one list; Activity.js lays it out per window.

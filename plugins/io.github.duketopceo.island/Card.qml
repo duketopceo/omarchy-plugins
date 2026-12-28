@@ -64,6 +64,7 @@ Item {
       case "dayflow": return dayflowPage
       case "shelf": return shelfPage
       case "inbox": return inboxPage
+      case "digest": return digestPage
       case "settings": return settingsPage
       default: return null
     }
@@ -234,6 +235,17 @@ Item {
       opacity: card.shownPage === "shelf" ? 1 : 0
       visible: opacity > 0.01
       Behavior on opacity { NumberAnimation { duration: card.fadeFor("shelf") } }
+      width: parent.width
+      height: parent.height
+      island: card.island
+      maxRows: card.maxRows
+    }
+
+    DigestPage {
+      id: digestPage
+      opacity: card.shownPage === "digest" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("digest") } }
       width: parent.width
       height: parent.height
       island: card.island
