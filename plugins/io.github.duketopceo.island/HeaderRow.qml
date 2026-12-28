@@ -27,42 +27,31 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
     spacing: Commons.Style.spacing.lg
 
-    Face {
+    Txt {
       id: compactText
       visible: header.compact
-      textFormat: Text.PlainText
+      kind: "body"
+      numeric: true
       text: Qt.formatTime(header.now, Qt.locale().timeFormat(Locale.ShortFormat)) + "  \u00b7  " + Qt.formatDate(header.now, "ddd MMM d")
-      color: header.textColor
-      font.pixelSize: Commons.Style.font.body
-      font.features: { "tnum": 1 }
       anchors.verticalCenter: parent.verticalCenter
     }
-    Face {
+    Txt {
       visible: !header.compact
-      textFormat: Text.PlainText
+      kind: "title"
+      numeric: true
       text: Qt.formatTime(header.now, Qt.locale().timeFormat(Locale.ShortFormat))
-      color: header.textColor
-      font.pixelSize: Commons.Style.font.heading
-      font.bold: true
-      font.features: { "tnum": 1 }
       anchors.verticalCenter: parent.verticalCenter
     }
-    Face {
+    Txt {
       visible: !header.compact
-      textFormat: Text.PlainText
+      kind: "caption"
       text: Qt.formatDate(header.now, "ddd MMM d")
-      color: header.textColor
-      opacity: 0.8
-      font.pixelSize: Commons.Style.font.body
       anchors.verticalCenter: parent.verticalCenter
     }
-    Face {
+    Txt {
       visible: header.showWeather && header.island !== null && header.island.weather !== null
-      textFormat: Text.PlainText
+      kind: "caption"
       text: visible ? "·  " + header.island.weather.temp : ""
-      color: header.textColor
-      opacity: 0.8
-      font.pixelSize: Commons.Style.font.body
       anchors.verticalCenter: parent.verticalCenter
     }
   }
@@ -90,7 +79,6 @@ Item {
         width: implicitWidth
         kind: "caption"
         color: Commons.Color.accent
-        opacity: 1
         text: unreadBtn.unread + " unread"
       }
     }
@@ -107,12 +95,9 @@ Item {
           anchors.verticalCenter: parent.verticalCenter
           color: modelData.on ? Commons.Color.accent : Commons.Color.muted
         }
-        Face {
-          textFormat: Text.PlainText
+        Txt {
+          kind: modelData.on ? "body" : "caption"
           text: modelData.text
-          color: header.textColor
-          opacity: modelData.on ? 0.9 : 0.55
-          font.pixelSize: Commons.Style.font.bodySmall
           anchors.verticalCenter: parent.verticalCenter
         }
       }
@@ -123,7 +108,6 @@ Item {
       textFormat: Text.PlainText
       text: Dnd.GLYPH
       color: header.textColor
-      opacity: 0.8
       font.family: Commons.Style.font.family
       font.pixelSize: Commons.Style.font.body
       anchors.verticalCenter: parent.verticalCenter

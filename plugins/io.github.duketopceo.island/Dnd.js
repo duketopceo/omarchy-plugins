@@ -37,6 +37,12 @@ function step(model, on) {
   return { model: { seen: true, on: v }, edge: edge }
 }
 
+// The quiet state the pill and card show: Island's own focus switch while the
+// Island owns notifications (Omarchy's service is off then), else Omarchy's.
+function effective(islandOwns, omarchyOn, islandQuiet) {
+  return islandOwns === true ? islandQuiet === true : omarchyOn === true
+}
+
 if (typeof module !== "undefined") module.exports = {
-  GLYPH: GLYPH, parse: parse, available: available, initial: initial, step: step
+  GLYPH: GLYPH, parse: parse, available: available, effective: effective, initial: initial, step: step
 }

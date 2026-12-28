@@ -15,7 +15,7 @@ FIXROOT = ROOT / "tests/fixtures/island/root"
 
 TOOLS = ["wordink", "herdr-app", "snapdex-ctl", "blip", "cliphist", "wl-copy",
          "wpctl", "tailscale", "nordvpn", "dayflow", "notify-send",
-         "omarchy-capture-screenrecording", "omarchy-toggle-notification-silencing"]
+         "omarchy-capture-screenrecording", "omarchy-toggle-notification-silencing", "omarchy-reminder"]
 
 
 def run_probe(*extra, root=FIXROOT):
@@ -66,6 +66,7 @@ def test_missing_tool_reports_false_and_present_reports_true():
     # Omarchy commands live in usr/share/omarchy/bin under the root.
     assert tools["omarchy-capture-screenrecording"] is True
     assert tools["omarchy-toggle-notification-silencing"] is False
+    assert tools["omarchy-reminder"] is True
     assert tools["nordvpn"] is False
     assert tools["blip"] is False
 

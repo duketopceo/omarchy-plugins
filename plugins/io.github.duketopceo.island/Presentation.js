@@ -100,7 +100,19 @@ function bubbleVisible(hasSecond, alertShowing, cardShown) {
   return !!hasSecond && !alertShowing && !cardShown
 }
 
+// ---- list pages (Inbox, Shelf) ----
+// The card's size is fixed while it is open, so an empty list keeps room for one
+// row: an entry that arrives then has somewhere to show.
+function reservedRows(live, cap) { return Math.max(1, Math.min(cap, live)) }
+// The height of `n` rows; an empty list is at least as tall as its empty note.
+// o: { rows, rowH, gap, empty, noteH }
+function listHeight(o) {
+  var h = o.rows * o.rowH + Math.max(0, o.rows - 1) * o.gap
+  return o.empty ? Math.max(h, o.noteH) : h
+}
+
 if (typeof module !== "undefined") module.exports = {
+  reservedRows: reservedRows, listHeight: listHeight,
   EAR_MIN: EAR_MIN, EAR_MAX: EAR_MAX, BUBBLE_GAP: BUBBLE_GAP, DOT_SIZE: DOT_SIZE,
   DOT_GAP: DOT_GAP, DOT_PAD: DOT_PAD, DOT_SLOT: DOT_SLOT, MEDIA_EAR_MIN: MEDIA_EAR_MIN, MEDIA_GAP: MEDIA_GAP, ALERT_W: ALERT_W, ALERT_H: ALERT_H,
   surface: surface, contrast: contrast, textOnBlack: textOnBlack,
