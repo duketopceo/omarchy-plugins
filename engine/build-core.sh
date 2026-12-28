@@ -11,4 +11,9 @@ blood build island_core --target wasm32-unknown-unknown --emit cdylib \
   --release --opt s -o ../host/core.wasm
 cd ../host
 chmod 644 core.wasm
-sha256sum core.wasm > core.wasm.sha256
+# The sources are listed too, so a source changed without a rebuild is noticed.
+# Comparing rebuilt bytes would not do: each LLVM version links them differently.
+{
+  sha256sum core.wasm
+  find ../blood -type f -name '*.blood' | LC_ALL=C sort | xargs sha256sum
+} > core.wasm.sha256

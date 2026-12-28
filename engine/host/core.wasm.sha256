@@ -1,1 +1,12 @@
 2ba5df533421f1541072de90bcecc5c33373a22d0c5b70ecba0c0a21169c2a54  core.wasm
+a81566ec564dea1b2d13e9e5cf4d492930705438d133e32c7cf35e64fe4a18b3  ../blood/abi/package.blood
+91e7c129c0574e634a62128328003f13d73b19fd4c975b060049bc6b38983cf5  ../blood/abi/src/island_core.blood
+9434aa71cf9b85250e3857c7b3dafbff7ba3d75a4c95cf27a975519450bb371a  ../blood/logic/package.blood
+08e5165de7026137ccba10ed132082f6f9def995a6aad0499097595ef0921eb3  ../blood/logic/src/layout.blood
+400ae88fb244f45062d13bff728b9f0ac1a0d80097cca54b26c20191ae50277c  ../blood/logic/src/motion.blood
+0a2ec001a97027ddb7e32fcfe7095d4eb06a12a98a6ae719f0630ac1cb765348  ../blood/logic/src/num.blood
+22e2134bbbd067f7be40a94dc56e75f8470b0bfc0481bf9c3c75a25e6e1c84a2  ../blood/logic/src/rank.blood
+98b7a05e5f748a06e70cfab3ba296952817ff41d56ddb16b4a7d659b2da321c4  ../blood/logic/src/repeat.blood
+d39b8a56e9ee9938b376d2ac1b36f88857fd1e8773450e5ba738641c178851d1  ../blood/logic/src/tests.blood
+445ed16d1193c5c7d600ea948fe283f48c2fce232d4538a093612ddc0f401b7d  ../blood/logic/src/timer.blood
+cbf48c05a4aca8f66d5ad259902759eb5cb4305d49d89e7fa1e787820d29ebe9  ../blood/workspace.blood

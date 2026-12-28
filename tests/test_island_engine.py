@@ -434,9 +434,13 @@ def test_requests_outside_the_limits_are_refused(engine):
 # ---- the module itself ----
 
 
-def test_the_committed_module_matches_its_checksum():
-    recorded = (HOST / "core.wasm.sha256").read_text().split()[0]
-    assert hashlib.sha256(WASM.read_bytes()).hexdigest() == recorded
+def test_the_committed_module_was_built_from_these_sources():
+    recorded = {}
+    for line in (HOST / "core.wasm.sha256").read_text().splitlines():
+        digest, name = line.split()
+        recorded[(HOST / name).resolve()] = digest
+    files = [WASM, *(ROOT / "engine/blood").rglob("*.blood")]
+    assert recorded == {f.resolve(): hashlib.sha256(f.read_bytes()).hexdigest() for f in files if f.is_file()}
 
 
 def test_a_wrong_module_is_noticed(engine, tmp_path):
