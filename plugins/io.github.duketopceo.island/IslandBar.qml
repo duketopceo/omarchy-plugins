@@ -129,12 +129,30 @@ Item {
     radius: 1
     width: m === "fill" ? run * (w.win ? w.win.edge.progress : 0) : run
     color: m === "sweep" ? Commons.Color.urgent : Commons.Color.accent
-    opacity: m === "breathe" ? 0.7 : 1
+    // Breathe pulses and a sweep flashes once, as on the 0.7.0 pill; reduce
+    // motion holds every mode still.
+    readonly property bool still: Commons.Style.duration(1) === 0
+    property real level: 1
+    opacity: m === "breathe" ? (still ? 0.7 : level) : (m === "sweep" && !still ? level : 1)
+    SequentialAnimation on level {
+      loops: Animation.Infinite
+      running: parent.m === "breathe" && parent.visible && !parent.still
+      NumberAnimation { from: 0.35; to: 1; duration: 1200; easing.type: Easing.InOutSine }
+      NumberAnimation { from: 1; to: 0.35; duration: 1200; easing.type: Easing.InOutSine }
+    }
+    SequentialAnimation on level {
+      running: parent.m === "sweep" && parent.visible && !parent.still
+      NumberAnimation { from: 0; to: 1; duration: 150 }
+      NumberAnimation { from: 1; to: 0; duration: 450 }
+    }
   }
 
+  // Hover over the second capsule does not open the card, so it stays
+  // clickable; the main capsule hovers as the 0.7.0 pill did.
+  readonly property bool overMain: hover.hovered && !(w.slots.second && hover.point.position.x >= body.secondX)
+  onOverMainChanged: if (w.win) w.win.barHover(w.overMain)
   HoverHandler {
     id: hover
-    onHoveredChanged: if (w.win) w.win.barHover(hovered)
   }
 
   // One handler for both capsules: a tap right of the gap is the second's.

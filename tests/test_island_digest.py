@@ -23,9 +23,9 @@ SENTINEL = "sk-or-SENTINEL-KEY-000"
 class Fake:
     """A stand-in OpenRouter: /models pricing and /chat/completions."""
 
-    def __init__(self, cost=0.002, fail=False, price=(0.000001, 0.000002)):
+    def __init__(self, cost=0.002, fail=False, price=(0.000001, 0.000002), garbled=False):
         self.requests = []
-        self.cost, self.fail, self.price = cost, fail, price
+        self.cost, self.fail, self.price, self.garbled = cost, fail, price, garbled
         fake = self
 
         class H(BaseHTTPRequestHandler):
@@ -41,6 +41,9 @@ class Fake:
                 fake.requests.append({"auth": self.headers.get("Authorization"), "body": json.loads(raw)})
                 if fake.fail:
                     self._send(500, {"error": "boom"})
+                    return
+                if fake.garbled:
+                    self._send(200, {"unexpected": True})
                     return
                 usage = {"cost": fake.cost} if fake.cost is not None else {}
                 self._send(200, {"choices": [{"message": {"content": "- Two meetings today"}}], "usage": usage})
@@ -154,9 +157,10 @@ def test_codes_links_and_keys_are_scrubbed_before_sending(env, tmp_path):
 def test_bodies_are_cut_to_eighty_characters(env, tmp_path):
     fake = Fake()
     try:
-        run(env, tmp_path, fake, {"inbox": [{"app": "Mail", "summary": "S", "body": "x" * 500}], "agenda": []})
+        body = "word " * 100   # spaced, so the long-token scrub does not apply
+        run(env, tmp_path, fake, {"inbox": [{"app": "Mail", "summary": "S", "body": body}], "agenda": []})
         sent = json.dumps(fake.requests[0]["body"])
-        assert "x" * 80 in sent and "x" * 81 not in sent
+        assert body[:80].strip() in sent and body[:85] not in sent
     finally:
         fake.close()
 
@@ -296,3 +300,60 @@ def test_digest_page_is_listed_only_while_digests_are_on():
     src = (PLUGIN / "Island.qml").read_text()
     assert "digest: root.digestsOn" in src
     assert "digest: root.digestUnread" in src
+
+
+
+def test_negative_router_price_is_refused(env, tmp_path):
+    # OpenRouter lists router models (openrouter/auto) at price -1; that must not open the gate.
+    fake = Fake(price=(-1, -1))
+    try:
+        out, _ = run(env, tmp_path, fake, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "cap"}
+        assert fake.requests == []
+    finally:
+        fake.close()
+
+
+def test_billed_reply_that_cannot_be_read_keeps_the_reservation(env, tmp_path):
+    fake = Fake(garbled=True)
+    try:
+        out, _ = run(env, tmp_path, fake, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert json.loads(spend_file(tmp_path).read_text())["spent"] > 0
+    finally:
+        fake.close()
+
+
+def test_unwritable_spend_state_fails_closed(env, tmp_path):
+    fake = Fake()
+    try:
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state/omarchy").write_text("not a directory")
+        out, _ = run(env, tmp_path, fake, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert fake.requests == []
+    finally:
+        fake.close()
+
+
+@pytest.mark.parametrize("token", [
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.c2lnbmF0dXJlLXZhbHVl",
+    "glpat-AbCdEfGhIjKlMnOpQrSt",
+    "github_pat_11ABCDEFG0123456789_abcdefghijklmnop",
+    "ghs_AbCdEfGhIjKlMnOpQrStUvWx0123",
+    "0123456789abcdef0123456789abcdef0123456789abcdef",
+])
+def test_more_token_shapes_are_scrubbed(env, tmp_path, token):
+    fake = Fake()
+    try:
+        run(env, tmp_path, fake, {"inbox": [{"app": "Mail", "summary": "Ops", "body": "use " + token}], "agenda": []})
+        sent = json.dumps(fake.requests[0]["body"])
+        assert token not in sent and token[:14] not in sent
+    finally:
+        fake.close()
+
+
+def test_failed_scheduled_runs_wait_the_interval():
+    src = (PLUGIN / "Island.qml").read_text()
+    assert "root.digestTriedAt = Date.now()" in src
+    assert "Digest.due(Math.max(root.digestAt, root.digestTriedAt)" in src

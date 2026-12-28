@@ -123,9 +123,12 @@ def _code(name):
     return "\n".join(_re.sub(r"//.*", "", line) for line in (PLUGIN / name).read_text().splitlines())
 
 
-def test_service_polls_the_clipboard_only_while_home_is_open():
+def test_service_reads_the_clipboard_on_demand_only():
+    # Home commits its rows when the card opens, so a background poll would read
+    # data nothing shows: reads happen at load, on open and close, and after a copy.
     src = _code("Island.qml")
-    assert 'root.settings.clipboard === true && root.pageOpen("home")' in src
+    block = src.split("id: clipboardSrc", 1)[1].split("}", 1)[0]
+    assert "interval:" not in block and "active:" not in block
     assert '"omarchy-shell", "shell", "toggle", "lukedaduke.copyq"' in src
 
 
@@ -166,3 +169,19 @@ def test_ordinary_text_and_links_still_show(tmp_path):
     fake_home(tmp_path, [text(i, t) for i, t in enumerate(rows)])
     _, out = run(tmp_path, "list")
     assert [r["text"] for r in out["rows"]] == rows
+
+
+def test_pinned_rows_are_skipped_so_copy_back_targets_history(tmp_path):
+    pin = text(0, "pinned note", tab="&pins", pinned=True)
+    fake_home(tmp_path, [pin, text(0, "one"), text(1, "two"), text(2, "three")])
+    _, out = run(tmp_path, "list")
+    assert [r["text"] for r in out["rows"]] == ["one", "two", "three"]
+
+
+def test_copied_label_follows_the_helpers_answer():
+    island = _code("Island.qml")
+    assert "ok: !!reply && reply.ok === true" in island
+    assert "Quickshell.execDetached([\"/usr/bin/python3\"].concat(argv))" not in island
+    home = _code("HomePage.qml")
+    assert '"Changed, not copied"' in home
+    assert "if (rows.length === page.clipRows.length) page.clipRows = rows" in home

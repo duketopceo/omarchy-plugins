@@ -52,7 +52,11 @@ def emit(obj) -> int:
 def rows_from(entries) -> list:
     out = []
     for e in entries if isinstance(entries, list) else []:
-        if not isinstance(e, dict) or e.get("type") != "text" or e.get("tab") == "hot":
+        if not isinstance(e, dict) or e.get("type") != "text":
+            continue
+        # Only clipboard history: hot-vault and pinned rows live in other tabs,
+        # and copy-back addresses the clipboard tab by index.
+        if e.get("pinned") is True or str(e.get("tab") or "&clipboard") != "&clipboard":
             continue
         if str(e.get("mime") or "") == HIDDEN_MIME:
             continue

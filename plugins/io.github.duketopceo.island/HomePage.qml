@@ -112,13 +112,29 @@ Item {
   function clipHeight(rows) { return rows.length > 0 ? page.gap + page.rowH + rows.length * page.clipRowH : 0 }
   function heightFor(n) {
     page.bandCommitted = page.composed.tiles.length > 0
-    page.clipRows = page.island && page.island.clipboardRows ? page.island.clipboardRows.slice(0, 3) : []
+    page.clipRows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
     var tiles = page.bandCommitted ? page.gap + page.blockH : 0
     return header.implicitHeight + page.gap + page.blockH + tiles + page.clipHeight(page.clipRows)
       + n * (page.rowH + page.gap) + page.gap + page.rowH
   }
+  // The row whose copy-back just answered, and whether it copied.
   property int copiedIndex: -1
+  property bool copiedOk: false
   Timer { id: copiedReset; interval: 1200; onTriggered: page.copiedIndex = -1 }
+  Connections {
+    target: page.island
+    // Fresh rows with the same count fit the committed height: adopt them, so
+    // indices and fingerprints never go stale after a copy or while open.
+    function onClipboardRowsChanged() {
+      var rows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
+      if (rows.length === page.clipRows.length) page.clipRows = rows
+    }
+    function onClipCopyChanged() {
+      page.copiedIndex = page.island.clipCopy.index
+      page.copiedOk = page.island.clipCopy.ok === true
+      copiedReset.restart()
+    }
+  }
 
   component Label: Txt {}
   component Caption: Txt { kind: "caption" }
@@ -493,8 +509,6 @@ Item {
           onClicked: {
             if (!page.island) return
             page.island.copyClip(modelData)
-            page.copiedIndex = modelData.index
-            copiedReset.restart()
           }
           Caption {
             anchors.left: parent.left
@@ -503,7 +517,7 @@ Item {
             anchors.rightMargin: clipSection.inset
             anchors.verticalCenter: parent.verticalCenter
             muted: page.copiedIndex !== modelData.index
-            text: page.copiedIndex === modelData.index ? "Copied" : modelData.label
+            text: page.copiedIndex === modelData.index ? (page.copiedOk ? "Copied" : "Changed, not copied") : modelData.label
           }
         }
       }

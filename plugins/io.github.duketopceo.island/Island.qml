@@ -374,8 +374,6 @@ Item {
     onTriggered: root.refreshWeather()
   }
 
-  // System: once at load (so the page sizes from real rows), then every 2 s
-  // while a System page is open.
   // ---- AI digest (0.8.0 U7): opt-in, off by default ----
   // bin/island-digest owns the spend gate, redaction and the omaseal key; the
   // payload goes over stdin, so notification text never appears in argv.
@@ -385,12 +383,17 @@ Item {
   property var digestLast: null      // the last successful reply, kept through a failure
   property double digestAt: 0        // when digestLast was made (ms epoch)
   property bool digestUnread: false
+  // When the last run started, whatever its outcome: a failing schedule waits
+  // the full interval before trying again (no once-a-minute retries).
+  property double digestTriedAt: 0
   readonly property bool digestRunning: digestProc.running
   function makeDigest() {
     if (!root.digestsOn || digestProc.running) return
+    root.digestTriedAt = Date.now()
+    // The helper drops excluded apps and then keeps the newest 30.
     var inbox = []
     var rows = root.notifRows || []
-    for (var i = 0; i < rows.length && inbox.length < 30; i++)
+    for (var i = 0; i < rows.length; i++)
       inbox.push({ app: rows[i].appName, summary: rows[i].title, body: rows[i].body })
     var agenda = []
     var ev = root.settings.calendar === true ? Calendar.agenda(calendar.events, root.now.getTime(), 10) : []
@@ -425,15 +428,13 @@ Item {
     interval: 60000
     repeat: true
     running: root.digestsOn && root.digestConfig.schedule === "every_hours"
-    onTriggered: if (Digest.due(root.digestAt, root.digestConfig.schedule, root.digestConfig.everyHours, Date.now())) root.makeDigest()
+    onTriggered: if (Digest.due(Math.max(root.digestAt, root.digestTriedAt), root.digestConfig.schedule, root.digestConfig.everyHours, Date.now())) root.makeDigest()
   }
 
-  // ---- clipboard (0.8.0 U5): the owner's CopyQ plugin, only while Home is open ----
+  // ---- clipboard (0.8.0 U5): the owner's CopyQ plugin, read at load, on open and close, after a copy ----
   PollSource {
     id: clipboardSrc
     command: ["/usr/bin/python3", root.helperDir + "/island-clipboard", "list"]
-    active: root.settings.clipboard === true && root.pageOpen("home")
-    interval: 3000
   }
   readonly property var clipboardRows: root.settings.clipboard === true ? Clipboard.rows(clipboardSrc.data) : []
   function refreshClipboard() { if (root.settings.clipboard === true) clipboardSrc.refresh() }
@@ -442,8 +443,25 @@ Item {
   function copyClip(row) {
     var argv = Clipboard.copyArgv(root.helperDir + "/island-clipboard", row)
     if (argv.length === 0) return
-    Quickshell.execDetached(["/usr/bin/python3"].concat(argv))
-    clipRefresh.restart()
+    if (copyProc.running) return
+    copyProc.index = Number(row.index)
+    copyProc.command = ["/usr/bin/python3"].concat(argv)
+    copyProc.running = true
+  }
+  // The last copy-back's outcome, for Home's row label: { index, ok, at }.
+  property var clipCopy: ({ index: -1, ok: false, at: 0 })
+  Process {
+    id: copyProc
+    property int index: -1
+    stderr: StdioCollector {}
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var reply = null
+        try { reply = JSON.parse(String(text)) } catch (e) { reply = null }
+        root.clipCopy = { index: copyProc.index, ok: !!reply && reply.ok === true, at: Date.now() }
+        clipRefresh.restart()
+      }
+    }
   }
   Timer { id: clipRefresh; interval: 400; onTriggered: root.refreshClipboard() }
   // Opens the owner's CopyQ overlay and closes the card.
@@ -452,6 +470,8 @@ Item {
     root.close()
   }
 
+  // System: once at load (so the page sizes from real rows), then every 2 s
+  // while a System page is open.
   PollSource {
     id: systemStatus
     command: ["/usr/bin/python3", root.helperDir + "/island-status", "system"]
@@ -845,11 +865,6 @@ Item {
     root.barItems = next
   }
   function barFor(name) { return root.barItems[String(name || "")] || null }
-  // The first screen with a bar widget, for IPC opens when none is targeted.
-  function anyBarScreen() {
-    var keys = Object.keys(root.barItems)
-    return keys.length > 0 ? keys[0] : ""
-  }
 
   function windowFor(name) {
     var list = windows.instances

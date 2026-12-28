@@ -9,7 +9,7 @@ function rows(data) {
   for (var i = 0; i < data.rows.length && out.length < 3; i++) {
     var r = data.rows[i]
     if (!r) continue
-    var label = String(r.text === null || r.text === undefined ? "" : r.text).replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "")
+    var label = String(r.text === null || r.text === undefined ? "" : r.text).replace(/\s+/g, " ").trim()
     if (label === "") continue
     out.push({ index: Number(r.index), fp: String(r.fp || ""), label: label })
   }

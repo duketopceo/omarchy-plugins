@@ -291,6 +291,15 @@ Item {
       width: page.width
     }
 
+    // R5: with no Island widget on the bar, say how to place it.
+    Txt {
+      visible: page.island !== null && Object.keys(page.island.barItems || {}).length === 0
+      kind: "caption"
+      wrap: true
+      text: "Island is not on the bar yet. Place it with: omarchy bar put io.github.duketopceo.island center"
+      width: parent.width
+    }
+
     Txt {
       visible: page.needsEntry
       kind: "caption"

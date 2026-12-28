@@ -71,12 +71,26 @@ PanelWindow {
   readonly property var barItem: win.island && win.screen ? win.island.barFor(win.screen.name) : null
   property bool barHovered: false
   property bool anyHover: false
+  // The pointer crossing between the bar widget and the card leaves one surface
+  // before it enters the other; a leave waits one short beat and is dropped if
+  // either surface is hovered again, so the handoff never closes or re-arms.
   function syncHover() {
     var h = hoverHandler.hovered || win.barHovered
+    if (h) leaveBeat.stop()
     if (h === win.anyHover) return
-    win.anyHover = h
-    if (!h) win.motion = []
-    win.send(h ? "enter" : "leave")
+    if (!h) { leaveBeat.restart(); return }
+    win.anyHover = true
+    win.send("enter")
+  }
+  Timer {
+    id: leaveBeat
+    interval: 60
+    onTriggered: {
+      if (hoverHandler.hovered || win.barHovered || !win.anyHover) return
+      win.anyHover = false
+      win.motion = []
+      win.send("leave")
+    }
   }
   function barHover(hovered) {
     win.barHovered = hovered === true
@@ -225,15 +239,8 @@ PanelWindow {
     var c = Tint.pick(colors, { r: surface.r, g: surface.g, b: surface.b })
     return c ? Qt.rgba(c.r, c.g, c.b, 1) : fallback
   }
-  // Most saturated art color that reads on the card, else the theme accent;
-  // and the same pick against the black notch pill, else the pill's text color.
+  // Most saturated art color that reads on the card, else the theme accent.
   readonly property color mediaTint: win.pickTint(artTint.colors, Commons.Color.popups.background, Commons.Color.accent)
-  readonly property color mediaPillTint: win.pickTint(artTint.colors, Qt.rgba(0, 0, 0, 1), win.pillText)
-  // Pill text on the black notch surface: the theme's popup text when it reads
-  // on black, else the theme background (light themes).
-  readonly property color pillText: !win.geom.hasCutout ? Commons.Color.popups.text
-    : (Presentation.textOnBlack(Commons.Color.popups.text, Commons.Color.popups.background) === "text"
-       ? Commons.Color.popups.text : Commons.Color.popups.background)
 
   // ---- background blur (KTD9) ----
   // `glass` lowers the capsule surface alpha to the Edge.js floor so a compositor
@@ -293,7 +300,6 @@ PanelWindow {
   property string slot: "pill"
   property string bodySlot: "pill"      // the slot the body colour follows (flips when the spring starts)
   property bool contentOn: true
-  property bool pillOn: true
   property bool unsettled: false
   property real bodyW: 0
   property real bodyH: 0
@@ -345,7 +351,6 @@ PanelWindow {
     if (w.slot !== prev.slot) {
       win.slot = w.slot
       win.contentOn = false
-      if (w.slot === "alert" || prev.slot === "alert") win.pillOn = false
       name = w.slot === "pill" ? "close" : (prev.slot === "alert" ? "resize" : "open")
       // Close: content leaves first (90 ms), then the close spring (R5).
       if (w.slot === "pill" && prev.slot !== "pill") { win.waitThen(w, name, 90); return }
@@ -398,7 +403,6 @@ PanelWindow {
 
   function reveal() {
     win.contentOn = true
-    win.pillOn = win.slot !== "alert"
     if (win.pageWait) { win.pageWait = false; win.shownPage = win.page }
   }
 
@@ -584,6 +588,16 @@ PanelWindow {
       readonly property string uiFont: Fonts.family(win.island && win.island.settings ? win.island.settings.sansFont !== false : true,
                                                     Commons.Style.font.family, Qt.fontFamilies())
 
+      // Reads the track art's colors. Outside the body, which hides at rest,
+      // because a Canvas that is not visible never paints: the bar pill's tint
+      // needs it while the card is closed. Almost transparent (ArtTint.qml).
+      ArtTint {
+        id: artTint
+        x: (stage.width - width) / 2
+        y: win.topInset
+        source: win.mediaArt
+      }
+
       // The one body. Its size comes from the springs above; there is no
       // clip, because content only shows once the body has settled.
       Item {
@@ -597,11 +611,6 @@ PanelWindow {
         visible: win.slot !== "pill" || win.unsettled
         readonly property real cornerR: Tokens.radius(body.height)
 
-        // Reads the track art's colors; hidden under the background below.
-        ArtTint {
-          id: artTint
-          source: win.mediaArt
-        }
 
         // The outline (Shape.js): concave ears and a flat top on a cutout
         // screen, a four-corner capsule otherwise. Pure black on a notch
@@ -637,6 +646,7 @@ PanelWindow {
           height: body.height
           path: outline.fillPath
           source: win.mediaArt
+          colors: artTint.colors
           surface: win.bodyNotch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
           shown: win.mode === "expanded" && win.musicOpen
         }
@@ -655,9 +665,7 @@ PanelWindow {
           textWidth: win.target.textWidth
           dotSlot: win.target.dotSlot
           cameraWidth: win.geom.cameraWidth
-          textColor: win.notch ? win.pillText : Commons.Color.popups.text
           // On the black notch pill the art color is picked against black.
-          tint: win.notch ? win.mediaPillTint : win.mediaTint
           topActivity: win.layout.top
           dnd: win.island ? win.island.dndOn : false
           unread: win.island ? win.island.messages.live === true : false
@@ -762,9 +770,7 @@ PanelWindow {
           }
         }
 
-        // A click on the compact pill opens the card without pinning; the
-        // Card handles its own clicks.
-        // A click on the compact pill arrives from the bar widget (clickOpening).
+        // Compact-pill clicks arrive from the bar widget (clickOpening).
       }
     }
   }

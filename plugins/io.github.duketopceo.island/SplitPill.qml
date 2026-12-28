@@ -12,7 +12,7 @@ import "Presentation.js" as Presentation
 // and hover are the bar widget's too.
 //
 // After editing the shader:
-//   /usr/lib/qt6/bin/qsb --qt6 --glsl "100es,120,150" --spirv \
+//   /usr/lib/qt6/bin/qsb --qt6 --glsl "100es,120,150" \
 //     -o shaders/merge.frag.qsb shaders/merge.frag
 Item {
   id: split

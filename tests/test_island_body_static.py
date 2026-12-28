@@ -29,7 +29,7 @@ def test_body_is_one_curve_rendered_shape_built_by_shape_js():
     assert 'import "Shape.js" as Outline' in text
     assert "Shape.CurveRenderer" in text and "PathSvg" in text and "Outline.build(" in text
     # the old clipped rounded rectangle is gone
-    assert "clip: true" not in text.split("id: body", 1)[1].split("ArtTint", 1)[0]
+    assert "clip: true" not in text.split("id: body", 1)[1].split("id: outline", 1)[0]
 
 
 def test_content_slots_take_opacity_from_the_settle_gate():

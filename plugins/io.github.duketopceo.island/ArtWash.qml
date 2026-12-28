@@ -23,9 +23,13 @@ Item {
   property string path: Outline.svg(Outline.build(wash.width, wash.height, wash.radius, 0, false).fill)
 
   readonly property real topAlpha: 0.26
+  // Art colours read by the caller (the window's own ArtTint), so the same art
+  // is not decoded twice; empty, the wash reads `source` itself (Home).
+  property var colors: []
+  readonly property var artColors: wash.colors.length > 0 ? wash.colors : reader.colors
   readonly property color tint: {
     var s = Commons.Color.popups.background
-    var c = Tint.pick(reader.colors, { r: s.r, g: s.g, b: s.b })
+    var c = Tint.pick(wash.artColors, { r: s.r, g: s.g, b: s.b })
     return c ? Qt.rgba(c.r, c.g, c.b, 1) : Commons.Color.accent
   }
   // Measured where the wash is strongest.
@@ -37,12 +41,12 @@ Item {
   // Outside the faded shape: a Canvas that is not visible never paints.
   ArtTint {
     id: reader
-    source: wash.source
+    source: wash.colors.length > 0 ? "" : wash.source
   }
 
   Shape {
     preferredRendererType: Shape.CurveRenderer
-    opacity: wash.shown && reader.colors.length > 0 ? 1 : 0
+    opacity: wash.shown && wash.artColors.length > 0 ? 1 : 0
     visible: opacity > 0.01
     Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(240) } }
 
@@ -58,7 +62,7 @@ Item {
     ShapePath {
       strokeWidth: -1
       fillColor: Qt.rgba(0, 0, 0, wash.dim)
-      PathSvg { path: wash.path }
+      PathSvg { path: wash.dim > 0 ? wash.path : "" }
     }
   }
 }

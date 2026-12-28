@@ -18,7 +18,7 @@ def test_wash_reads_the_art_picks_the_tint_and_dims_it():
 
 def test_no_art_colours_means_no_wash():
     text = qml("ArtWash.qml")
-    assert re.search(r"opacity:\s*wash\.shown && reader\.colors\.length > 0 \? 1 : 0", text)
+    assert re.search(r"opacity:\s*wash\.shown && wash\.artColors\.length > 0 \? 1 : 0", text)
     assert re.search(r"visible:\s*opacity > 0\.01", text)
 
 

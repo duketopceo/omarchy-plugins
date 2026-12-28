@@ -1,7 +1,6 @@
 import QtQuick 6.11
 import qs.Commons as Commons
 import "Digest.js" as Digest
-import "Presentation.js" as Presentation
 import "Tokens.js" as Tokens
 
 // Digest (0.8.0 U7): an opt-in AI summary of the Inbox and today's calendar,

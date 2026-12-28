@@ -101,3 +101,35 @@ def test_anchor_clamps_to_the_screen_edges():
 
 def test_anchor_falls_back_to_the_screen_center():
     assert geom("G.anchorLeft(NaN, 760, 1920)") == 580
+
+
+def test_hover_over_the_second_capsule_does_not_open_the_card():
+    src = code("IslandBar.qml")
+    assert "!(w.slots.second && hover.point.position.x >= body.secondX)" in src
+    assert "w.win.barHover(w.overMain)" in src
+
+
+def test_surface_handoff_debounces_only_the_leave_edge():
+    src = code("IslandWindow.qml")
+    assert "if (!h) { leaveBeat.restart(); return }" in src
+    beat = src.split("id: leaveBeat", 1)[1].split("}", 2)[0] + src.split("id: leaveBeat", 1)[1].split("}", 2)[1]
+    assert "hoverHandler.hovered || win.barHovered" in beat
+
+
+def test_art_tint_reads_art_while_the_card_is_closed():
+    src = code("IslandWindow.qml")
+    body = src.split("id: body", 1)[1]
+    assert "id: artTint" not in body          # not inside the body, which hides at rest
+    assert src.index("id: artTint") < src.index("id: body")
+
+
+def test_bar_edge_light_animates_breathe_and_sweep():
+    src = code("IslandBar.qml")
+    assert "SequentialAnimation on level" in src and "loops: Animation.Infinite" in src
+    assert 'running: parent.m === "sweep"' in src
+
+
+def test_settings_shows_the_placement_command_without_a_bar_widget():
+    src = code("SettingsPage.qml")
+    assert "Object.keys(page.island.barItems || {}).length === 0" in src
+    assert "omarchy bar put io.github.duketopceo.island center" in src
