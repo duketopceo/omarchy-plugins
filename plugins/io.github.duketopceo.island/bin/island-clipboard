@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Recent text clips for Island's Clipboard section, through the owner's CopyQ plugin.
+
+`island-clipboard list` prints {"ok", "rows": [{index, fp, text}]}: the three
+newest text rows from lukedaduke.copyq's copyq-list.py, which already moves
+API-key shaped clips into its encrypted hot vault. Hot-vault, hidden-mime and
+non-text rows are dropped, so the section follows the overlay's secret policy.
+
+`island-clipboard copy <index> <fp>` copies that clip back through the
+plugin's fingerprint-checked copyq-activate.sh; a clip that changed since the
+list was read copies nothing ({"ok": false, "stale": true}).
+
+Island never edits the CopyQ plugin; it only runs its two helpers.
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROWS = 3
+FETCH = 10
+TEXT_MAX = 200
+HIDDEN_MIME = "application/x-copyq-hidden"
+FP_RE = re.compile(r"^[ti][0-9a-f]+:[0-9]+$")
+
+
+def plugin_bin() -> Path:
+    return Path.home() / ".config/omarchy/plugins/lukedaduke.copyq/bin"
+
+
+def emit(obj) -> int:
+    print(json.dumps(obj))
+    return 0
+
+
+def rows_from(entries) -> list:
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or e.get("type") != "text" or e.get("tab") == "hot":
+            continue
+        if str(e.get("mime") or "") == HIDDEN_MIME:
+            continue
+        text = str(e.get("text") or "")
+        fp = str(e.get("fp") or "")
+        try:
+            index = int(e.get("index"))
+        except (TypeError, ValueError):
+            continue
+        if not text.strip() or index < 0 or not FP_RE.match(fp):
+            continue
+        out.append({"index": index, "fp": fp, "text": text[:TEXT_MAX]})
+        if len(out) == ROWS:
+            break
+    return out
+
+
+def list_rows() -> int:
+    helper = plugin_bin() / "copyq-list.py"
+    if not helper.is_file():
+        return emit({"ok": False, "rows": []})
+    try:
+        r = subprocess.run([sys.executable, str(helper), str(FETCH)], check=False, capture_output=True, text=True, timeout=8)
+        data = json.loads(r.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return emit({"ok": False, "rows": []})
+    if not isinstance(data, dict) or data.get("ok") is not True:
+        return emit({"ok": False, "rows": []})
+    return emit({"ok": True, "rows": rows_from(data.get("entries"))})
+
+
+def copy_row(index: str, fp: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,6}", index) or not FP_RE.match(fp):
+        return emit({"ok": False})
+    helper = plugin_bin() / "copyq-activate.sh"
+    if not helper.is_file():
+        return emit({"ok": False})
+    try:
+        r = subprocess.run([str(helper), "--copy-only", "--index", index, "--fp", fp], check=False,
+                           capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return emit({"ok": False})
+    if r.returncode == 3:
+        return emit({"ok": False, "stale": True})
+    return emit({"ok": r.returncode == 0})
+
+
+def main(argv) -> int:
+    if len(argv) >= 2 and argv[1] == "list":
+        return list_rows()
+    if len(argv) == 4 and argv[1] == "copy":
+        return copy_row(argv[2], argv[3])
+    return emit({"ok": False})
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

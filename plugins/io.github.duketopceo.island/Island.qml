@@ -19,6 +19,7 @@ import "Agents.js" as Agents
 import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
+import "Clipboard.js" as Clipboard
 
 // The Island's service (the plugin's `service` entry point): loads settings and
 // the capability probe, creates one IslandWindow (card and alerts) per screen,
@@ -374,6 +375,30 @@ Item {
 
   // System: once at load (so the page sizes from real rows), then every 2 s
   // while a System page is open.
+  // ---- clipboard (0.8.0 U5): the owner's CopyQ plugin, only while Home is open ----
+  PollSource {
+    id: clipboardSrc
+    command: ["/usr/bin/python3", root.helperDir + "/island-clipboard", "list"]
+    active: root.settings.clipboard === true && root.pageOpen("home")
+    interval: 3000
+  }
+  readonly property var clipboardRows: root.settings.clipboard === true ? Clipboard.rows(clipboardSrc.data) : []
+  function refreshClipboard() { if (root.settings.clipboard === true) clipboardSrc.refresh() }
+  // Copies one row back through the CopyQ plugin's fingerprint check; a clip
+  // that changed since the list was read copies nothing and the list re-reads.
+  function copyClip(row) {
+    var argv = Clipboard.copyArgv(root.helperDir + "/island-clipboard", row)
+    if (argv.length === 0) return
+    Quickshell.execDetached(["/usr/bin/python3"].concat(argv))
+    clipRefresh.restart()
+  }
+  Timer { id: clipRefresh; interval: 400; onTriggered: root.refreshClipboard() }
+  // Opens the owner's CopyQ overlay and closes the card.
+  function openClipboard() {
+    Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "lukedaduke.copyq"])
+    root.close()
+  }
+
   PollSource {
     id: systemStatus
     command: ["/usr/bin/python3", root.helperDir + "/island-status", "system"]
@@ -592,6 +617,7 @@ Item {
   onOpenedChanged: {
     if (!root.opened) return
     homeStatus.refresh()
+    root.refreshClipboard()
     notificationCenterFile.reload()
     root.refreshMore()
     root.refreshAgents()

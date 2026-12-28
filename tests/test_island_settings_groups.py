@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="node not i
 LEGACY_KEYS = [
     "dictation", "media", "charging", "hud", "screenRecording", "privacy", "dnd", "bluetooth",
     "calendar", "reminders", "alerts", "weather", "sansFont", "agents", "steps", "messages",
-    "dayflow", "shots", "live", "shelf", "notifications", "permissions",
+    "dayflow", "shots", "live", "shelf", "clipboard", "notifications", "permissions",
 ]
 
 
@@ -49,7 +49,7 @@ def test_every_legacy_key_in_exactly_one_group():
 def test_group_membership():
     by = {g["title"]: [t["key"] for t in g["toggles"]] for g in groups()}
     assert by["Agents"] == ["agents", "steps", "permissions"]
-    assert by["Pages"] == ["messages", "dayflow", "shots", "shelf", "notifications"]
+    assert by["Pages"] == ["messages", "dayflow", "shots", "shelf", "clipboard", "notifications"]
     assert by["Appearance"] == ["sansFont", "edgeLight", "glass"]
     assert len(by["Activities"]) == 13 and "live" in by["Activities"]
 

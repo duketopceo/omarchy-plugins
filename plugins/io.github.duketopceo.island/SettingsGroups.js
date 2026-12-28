@@ -31,6 +31,7 @@ var GROUPS = [
     { key: "dayflow", label: "Dayflow" },
     { key: "shots", label: "Shots" },
     { key: "shelf", label: "Shelf" },
+    { key: "clipboard", label: "Clipboard" },
     { key: "notifications", label: "Inbox" }
   ] },
   { id: "appearance", title: "Appearance", toggles: [

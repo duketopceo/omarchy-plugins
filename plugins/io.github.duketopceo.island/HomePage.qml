@@ -105,11 +105,20 @@ Item {
   // so a band appearing while the card is open waits for the next commit
   // instead of pushing the quick-action row out of the card.
   property bool bandCommitted: false
+  // The Clipboard section (0.8.0 U5) is committed the same way: rows read
+  // at the last commit, so new clips wait for the next open or page change.
+  property var clipRows: []
+  readonly property int clipRowH: Commons.Style.space(28)
+  function clipHeight(rows) { return rows.length > 0 ? page.gap + page.rowH + rows.length * page.clipRowH : 0 }
   function heightFor(n) {
     page.bandCommitted = page.composed.tiles.length > 0
+    page.clipRows = page.island && page.island.clipboardRows ? page.island.clipboardRows.slice(0, 3) : []
     var tiles = page.bandCommitted ? page.gap + page.blockH : 0
-    return header.implicitHeight + page.gap + page.blockH + tiles + n * (page.rowH + page.gap) + page.gap + page.rowH
+    return header.implicitHeight + page.gap + page.blockH + tiles + page.clipHeight(page.clipRows)
+      + n * (page.rowH + page.gap) + page.gap + page.rowH
   }
+  property int copiedIndex: -1
+  Timer { id: copiedReset; interval: 1200; onTriggered: page.copiedIndex = -1 }
 
   component Label: Txt {}
   component Caption: Txt { kind: "caption" }
@@ -445,6 +454,57 @@ Item {
                 }
               }
             }
+          }
+        }
+      }
+    }
+
+    // ---- clipboard (0.8.0 U5): the three newest text clips from CopyQ ----
+    Column {
+      id: clipSection
+      visible: page.clipRows.length > 0
+      width: parent.width
+      spacing: 0
+      HoverButton {
+        width: parent.width
+        height: page.rowH
+        hint: "Open clipboard history"
+        onClicked: if (page.island) page.island.openClipboard()
+        Label {
+          kind: "label"
+          anchors.left: parent.left
+          anchors.leftMargin: Commons.Style.spacing.md
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Clipboard"
+        }
+        Caption {
+          anchors.right: parent.right
+          anchors.rightMargin: Commons.Style.spacing.md
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Open"
+        }
+      }
+      Repeater {
+        model: page.clipRows
+        HoverButton {
+          required property var modelData
+          width: clipSection.width
+          height: page.clipRowH
+          hint: "Copy again"
+          onClicked: {
+            if (!page.island) return
+            page.island.copyClip(modelData)
+            page.copiedIndex = modelData.index
+            copiedReset.restart()
+          }
+          Caption {
+            anchors.left: parent.left
+            anchors.leftMargin: Commons.Style.spacing.md
+            anchors.right: parent.right
+            anchors.rightMargin: Commons.Style.spacing.md
+            anchors.verticalCenter: parent.verticalCenter
+            muted: page.copiedIndex !== modelData.index
+            text: page.copiedIndex === modelData.index ? "Copied" : modelData.label
           }
         }
       }
