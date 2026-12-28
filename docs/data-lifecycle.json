@@ -174,7 +174,7 @@
       "owner": "io.github.duketopceo.island",
       "purpose": "the three newest text clips on the Island's Home page, and copying one back",
       "egress": "none; runs the owner's lukedaduke.copyq plugin helpers (copyq-list.py, copyq-activate.sh), which read CopyQ locally; API-key shaped clips stay in that plugin's hot vault and never reach the Island",
-      "retention": "in memory only, read every 3 s only while Home is open; nothing written to disk by the Island",
+      "retention": "in memory only; read once shortly after load, each time the card opens or closes, and after a copy-back, with no polling; nothing written to disk by the Island",
       "pause": true,
       "delete": "turn the Clipboard setting off; CopyQ owns the history and its own deletion",
       "export": "not applicable"
@@ -183,8 +183,8 @@
       "id": "island_digest",
       "owner": "io.github.duketopceo.island",
       "purpose": "opt-in AI digest of the Island inbox and today's calendar on the Digest page",
-      "egress": "OpenRouter chat completions, only when the owner turns AI digest on and makes a digest (or a chosen schedule runs): the newest 30 inbox items (sender plus the first 80 characters, links, 4-10 digit codes and key-shaped strings replaced, excluded apps left out) and today's event titles and times; one GET of OpenRouter's public model price list per digest; the key is read from omaseal at call time and sent only in the Authorization header",
-      "retention": "the digest text in memory only; the day's spend total (date and dollars, no content) in the Island's state directory (0700, file 0600); OpenRouter's own retention applies to what was sent",
+      "egress": "OpenRouter chat completions, only when the owner turns AI digest on and makes a digest (or a chosen schedule runs): the newest 30 inbox items (the notification title, or the app name when there is none, up to 60 characters, plus up to the first 80 characters of the body; excluded apps left out) and today's event titles (up to 80 characters) and times, with links, 4-10 digit codes and key-shaped strings replaced before anything is cut; one GET of OpenRouter's public model price list per digest; the key is read from omaseal at call time and sent only in the Authorization header",
+      "retention": "the digest text in memory only; the day's spend total (date and dollars, no content) and an empty lock file in the Island's state directory (0700, files 0600); OpenRouter's own retention applies to what was sent",
       "pause": true,
       "delete": "turn AI digest off; delete ~/.local/state/omarchy/island/digest-spend.json",
       "export": "not applicable"

@@ -54,11 +54,16 @@ Settings, Pages, "AI digest" (off by default) adds a Digest page that sums up
 the Inbox and today's calendar in a few lines, on demand (Make digest) or on a
 schedule. It calls OpenRouter with a key from omaseal (`openrouter/<account>`,
 read at call time, sent only in the request's Authorization header). What is
-sent: the newest 30 inbox items as sender plus the first 80 characters, with
-links, 4 to 10 digit codes and key-shaped strings replaced, and today's event
-titles and times; apps you exclude are left out. A daily spend cap is checked
-against each call's worst case before it is made, and a reply without a cost
-counts as the whole cap. Options go in Island's `shell.json` entry:
+sent: for each of the newest 30 inbox items, the notification title (the app
+name when there is none, up to 60 characters) and the first 80 characters of
+the body, and today's event titles (up to 80 characters) and times; links,
+4 to 10 digit codes and key-shaped strings are replaced before anything is cut,
+and apps you exclude are left out. A daily spend cap is checked against each
+call's worst case before it is made, and a reply without a cost counts as the
+whole cap. A model whose price cannot be bounded is refused, and so is every
+digest while the spend file (`~/.local/state/omarchy/island/digest-spend.json`)
+is unreadable; delete it to start over. Options go in Island's `shell.json`
+entry:
 
 ```json
 { "id": "io.github.duketopceo.island", "digests": true,
@@ -201,10 +206,11 @@ not accept just opens Blip); muted chats are listed last and dimmed.
 - **Split pill.** With two live activities the pill pulls apart into two
   capsules like one liquid body: the higher-priority activity stays with the
   clock and privacy dots, the other gets its glyph and short text in a capsule
-  to the right; they rejoin when one ends. Hovering either opens the card as
-  usual. Clicking the second opens that activity's page (media: Music,
-  notification: Inbox, agents: Agents, anything else: Home with it on top).
-  With reduced motion the second capsule fades in and out instead.
+  to the right; they rejoin when one ends. Hovering the first opens the card as
+  usual; the second opens on click, not hover. Clicking it opens that
+  activity's page (media: Music, notification: Inbox, agents: Agents, anything
+  else: Home with it on top). With reduced motion the second capsule fades in
+  and out instead.
 - **Alerts.** For about 3 s the island grows to say: charging started
   (battery ring and percent), timer done, a Bluetooth audio device connected
   (name and battery), Do Not Disturb on or off, and microphone muted or on.

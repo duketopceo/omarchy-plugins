@@ -10,15 +10,20 @@ with r one of empty, cap, key, failed.
 
 This helper is the only owner of the daily spend gate (plan KTD9):
 - input: newest 30 inbox items, apps in excludeApps left out, today's agenda;
-- redaction: sender plus the first 80 characters of a body, then links become
-  [link], 4-10 digit runs [code] and key-shaped strings [secret];
+- redaction: in each whole field, links become [link], 4-10 digit runs [code]
+  and key-shaped strings [secret]; only then are the fields cut: notification
+  title (app name when empty) to 60 characters, body to 80;
 - key: `omaseal get openrouter <account>`, read into memory and sent only in
-  the Authorization header; never in argv, logs or files;
+  the Authorization header; never in argv, logs or files; that request follows
+  no redirect;
 - cap: a call is refused when today's spend plus its worst case (listed model
-  price x input estimate + 300 output tokens) would pass the cap, or when the
-  price is unknown or negative (router models); the worst case is reserved
-  before the request and kept if the reply is lost; spend then comes from
-  usage.cost, or the whole cap when the provider omits it.
+  price x the prompt's UTF-8 bytes + 300 output tokens + any per-request
+  charge) would pass the cap, or when a price cannot be bounded (negative
+  router prices, unreadable or unknown components, search models); the worst
+  case is reserved before the request and kept if the reply is lost; spend
+  then comes from usage.cost, or the whole cap when the provider omits it. One
+  file lock covers read, check, reservation and settlement. A missing ledger
+  means nothing spent; an unreadable one refuses the call.
 
 Spend lives in ~/.local/state/omarchy/island/digest-spend.json (directory
 0700, file 0600, temporary file and rename). `--root DIR` replaces
@@ -26,6 +31,7 @@ Spend lives in ~/.local/state/omarchy/island/digest-spend.json (directory
 """
 import argparse
 import datetime
+import fcntl
 import http.client
 import json
 import math
@@ -45,6 +51,13 @@ BODY_MAX = 80
 MAX_TOKENS = 300
 MAX_INPUT = 1 << 20
 TIMEOUT = 30
+# Price components this helper can bound for a short text request; a non-zero
+# price under any other name refuses the call. web_search is billed only when a
+# search is asked for (never here), except on search models.
+PRICE_NAMES = {"prompt", "completion", "request", "internal_reasoning", "input_cache_read",
+               "input_cache_write", "input_cache_write_1h", "web_search", "image", "image_token",
+               "image_output", "audio", "audio_output", "input_audio_cache", "discount"}
+PRICE_CONDITIONS = {"min_prompt_tokens", "utc_start", "utc_end"}
 # Key-shaped strings, including the token families the CopyQ plugin and the
 # clipboard helper treat as secrets: provider keys, GitHub/GitLab tokens, JWTs,
 # AWS key ids, and long unbroken hex or base64 runs.
@@ -99,23 +112,46 @@ def today() -> str:
     return datetime.date.today().isoformat()
 
 
-def read_spend(f: Path) -> float:
+def lock_spend(f: Path):
+    """Holds the spend lock until the returned descriptor is closed; None when it
+    cannot be taken."""
+    if not private_dir(f.parent):
+        return None
+    fd = None
+    try:
+        fd = os.open(f.parent / "digest-spend.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        return fd
+    except OSError:
+        if fd is not None:
+            os.close(fd)
+        return None
+
+
+def read_spend(f: Path, day: str):
+    """The spend recorded for `day`: 0 without a ledger or for another day's one,
+    None when the ledger cannot be read or understood."""
     try:
         doc = json.loads(f.read_text())
-        return float(doc.get("spent", 0)) if doc.get("date") == today() else 0.0
-    except (OSError, ValueError, TypeError, AttributeError):
+        date, spent = doc["date"], float(doc["spent"])
+    except FileNotFoundError:
         return 0.0
+    except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        return None
+    if not isinstance(date, str) or not math.isfinite(spent) or spent < 0:
+        return None
+    return spent if date == day else 0.0
 
 
-def write_spend(f: Path, spent: float) -> bool:
-    """Writes today's spend; False when it could not be saved."""
+def write_spend(f: Path, day: str, spent: float) -> bool:
+    """Writes the spend for `day`; False when it could not be saved."""
     if not private_dir(f.parent):
         return False
     tmp = None
     try:
         fd, tmp = tempfile.mkstemp(dir=f.parent, prefix=".digest-")
         with os.fdopen(fd, "w") as out:
-            json.dump({"date": today(), "spent": round(spent, 6)}, out)
+            json.dump({"date": day, "spent": round(spent, 6)}, out)
         os.chmod(tmp, 0o600)
         os.replace(tmp, f)
         return True
@@ -135,12 +171,15 @@ def lines_from(doc) -> list:
     inbox = [i for i in doc.get("inbox") or [] if isinstance(i, dict)]
     inbox = [i for i in inbox if str(i.get("app") or "").lower() not in excluded][:MAX_ITEMS]
     for i in inbox:
-        sender = str(i.get("summary") or i.get("app") or "")[:60]
-        body = str(i.get("body") or "").replace("\n", " ")[:BODY_MAX]
-        out.append(scrub(f"{sender}: {body}".strip()))
+        # Scrub whole fields first: a cut token no longer matches the patterns.
+        sender = scrub(str(i.get("summary") or i.get("app") or ""))[:60]
+        body = scrub(str(i.get("body") or "").replace("\n", " "))[:BODY_MAX]
+        out.append(f"{sender}: {body}".strip())
     for e in doc.get("agenda") or []:
         if isinstance(e, dict):
-            out.append(scrub(f"Calendar {str(e.get('time') or '')[:20]} {str(e.get('title') or '')[:BODY_MAX]}".strip()))
+            when = scrub(str(e.get("time") or ""))[:20]
+            title = scrub(str(e.get("title") or ""))[:BODY_MAX]
+            out.append(f"Calendar {when} {title}".strip())
     return out
 
 
@@ -154,32 +193,75 @@ def read_key(account: str):
     return key if r.returncode == 0 and key else None
 
 
+class Redirected(OSError):
+    """A redirect on an authenticated request. Not an HTTPError: whether the
+    provider billed is unknown, so the reservation stays."""
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise Redirected("redirect refused")
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 def http_json(url: str, body=None, key=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method="POST" if data else "GET")
     req.add_header("Content-Type", "application/json")
     if key:
         req.add_header("Authorization", "Bearer " + key)
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+    # The default handler would forward Authorization to the redirect target.
+    send = urllib.request.build_opener(NoRedirect).open if key else urllib.request.urlopen
+    with send(req, timeout=TIMEOUT) as resp:
         return json.loads(resp.read())
 
 
-def worst_case(endpoint: str, model: str, prompt_chars: int):
+def price_table(pricing):
+    """The highest listed price per component across the base table and its
+    overrides (long-context and time-of-day tiers); None when any is unreadable,
+    negative or of a kind this helper does not know."""
+    if not isinstance(pricing, dict) or "prompt" not in pricing or "completion" not in pricing:
+        return None
+    overrides = pricing.get("overrides") or []
+    if not isinstance(overrides, list):
+        return None
+    top = {}
+    for table in [pricing, *overrides]:
+        if not isinstance(table, dict):
+            return None
+        for name, value in table.items():
+            if name == "overrides" or name in PRICE_CONDITIONS:
+                continue
+            try:
+                price = float(value)
+            except (TypeError, ValueError, OverflowError):
+                return None
+            # Router models are listed at -1 (price unknown): never a cheap call.
+            if not math.isfinite(price) or price < 0 or (price and name not in PRICE_NAMES):
+                return None
+            top[name] = max(price, top.get(name, 0.0))
+    return top
+
+
+def worst_case(endpoint: str, model: str, prompt_bytes: int):
     try:
         models = http_json(endpoint + "/models").get("data") or []
-    except (OSError, ValueError, urllib.error.URLError):
+    except (OSError, ValueError, AttributeError, urllib.error.URLError, http.client.HTTPException):
         return None
     for m in models:
         if isinstance(m, dict) and m.get("id") == model:
-            p = m.get("pricing") or {}
-            try:
-                prompt_price, completion_price = float(p["prompt"]), float(p["completion"])
-            except (KeyError, TypeError, ValueError):
+            p = price_table(m.get("pricing"))
+            if p is None:
                 return None
-            # Router models are listed at -1 (price unknown): never a cheap call.
-            if not all(math.isfinite(x) and x >= 0 for x in (prompt_price, completion_price)):
+            # Search models bill searches on their own: no bound on the count.
+            if p.get("web_search") and (model.startswith("perplexity/") or "search" in model
+                                        or "deep-research" in model):
                 return None
-            return prompt_price * (prompt_chars / 3 + 64) + completion_price * MAX_TOKENS
+            into = max(p["prompt"], p.get("input_cache_write", 0.0), p.get("input_cache_write_1h", 0.0))
+            out = max(p["completion"], p.get("internal_reasoning", 0.0))
+            # A token is at least one byte, so bytes bound the input tokens.
+            return into * (prompt_bytes + 64) + out * MAX_TOKENS + p.get("request", 0.0)
     return None
 
 
@@ -196,15 +278,33 @@ def cmd_run(a) -> int:
     if not lines:
         return emit({"ok": False, "reason": "empty"})
     try:
-        cap = max(0.0, float(settings.get("cap", 0.05)))
+        cap = float(settings.get("cap", 0.05))
     except (TypeError, ValueError):
         cap = 0.05
+    cap = max(0.0, cap) if math.isfinite(cap) else 0.05
     model = str(settings.get("model") or "")
-    f = state_file(a.root)
-    spent = read_spend(f)
     prompt = "\n".join(lines)
-    worst = worst_case(a.endpoint, model, len(SYSTEM) + len(prompt)) if model else None
-    if worst is None or spent + worst > cap:
+    size = len((SYSTEM + prompt).encode("utf-8", "replace"))
+    worst = worst_case(a.endpoint, model, size) if model else None
+    if worst is None:
+        return emit({"ok": False, "reason": "cap"})
+    f = state_file(a.root)
+    lock = lock_spend(f)
+    if lock is None:
+        return emit({"ok": False, "reason": "failed"})
+    try:
+        return spend_and_call(a, f, settings, cap, model, prompt, worst)
+    finally:
+        os.close(lock)
+
+
+def spend_and_call(a, f: Path, settings: dict, cap: float, model: str, prompt: str, worst: float) -> int:
+    """Check, reserve, call and settle; the caller holds the spend lock."""
+    day = today()  # one accounting date, also when the call crosses midnight
+    spent = read_spend(f, day)
+    if spent is None:
+        return emit({"ok": False, "reason": "failed"})
+    if spent + worst > cap:
         return emit({"ok": False, "reason": "cap"})
     key = read_key(str(settings.get("account") or "island"))
     if not key:
@@ -212,7 +312,7 @@ def cmd_run(a) -> int:
     # Reserve the worst case before the request: a call the provider bills but
     # whose reply is lost (timeout, unreadable reply) still counts. Fail closed
     # when the reservation cannot be saved.
-    if not write_spend(f, spent + worst):
+    if not write_spend(f, day, spent + worst):
         return emit({"ok": False, "reason": "failed"})
     body = {"model": model, "max_tokens": MAX_TOKENS, "usage": {"include": True},
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}]}
@@ -221,19 +321,22 @@ def cmd_run(a) -> int:
         text = str(reply["choices"][0]["message"]["content"] or "").strip()
     except urllib.error.HTTPError:
         # The provider answered with an error status: nothing was billed.
-        write_spend(f, spent)
+        write_spend(f, day, spent)
         return emit({"ok": False, "reason": "failed"})
     except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, urllib.error.URLError, http.client.HTTPException):
-        # Sent but unreadable or lost: keep the worst-case reservation.
+        # Redirected, or sent but unreadable or lost: keep the reservation.
         return emit({"ok": False, "reason": "failed"})
     finally:
         key = None
-    cost = (reply.get("usage") or {}).get("cost")
     try:
-        cost = float(cost) if cost is not None else cap
-    except (TypeError, ValueError):
+        cost = float(reply["usage"]["cost"])
+    except (KeyError, TypeError, ValueError, OverflowError):
         cost = cap
-    write_spend(f, spent + cost)
+    if not math.isfinite(cost) or cost < 0:
+        cost = cap
+    # Unsaved settlement: the reservation stays on disk, so report no success.
+    if not write_spend(f, day, spent + cost):
+        return emit({"ok": False, "reason": "failed"})
     return emit({"ok": True, "text": text[:1200], "spent": round(spent + cost, 6)})
 
 

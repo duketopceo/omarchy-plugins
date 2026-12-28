@@ -4,12 +4,16 @@ No test makes a paid call: a local HTTP server stands in for OpenRouter and a
 fake omaseal on PATH returns a sentinel key.
 """
 import datetime
+import importlib.util
+import io
 import json
 import os
 import shutil
 import subprocess
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
 import pytest
@@ -29,8 +33,10 @@ def fake(*parts):
 class Fake:
     """A stand-in OpenRouter: /models pricing and /chat/completions."""
 
-    def __init__(self, cost=0.002, fail=False, price=(0.000001, 0.000002), garbled=False):
+    def __init__(self, cost=0.002, fail=False, price=(0.000001, 0.000002), garbled=False,
+                 pricing=None, redirect=None, on_post=None):
         self.requests = []
+        self.gets = []
         self.cost, self.fail, self.price, self.garbled = cost, fail, price, garbled
         fake = self
 
@@ -39,12 +45,21 @@ class Fake:
                 pass
 
             def do_GET(self):
-                body = {"data": [{"id": "cheap/model", "pricing": {"prompt": str(fake.price[0]), "completion": str(fake.price[1])}}]}
-                self._send(200, body)
+                fake.gets.append(self.headers.get("Authorization"))
+                listed = {"prompt": str(fake.price[0]), "completion": str(fake.price[1]), **(pricing or {})}
+                self._send(200, {"data": [{"id": "cheap/model", "pricing": listed}]})
 
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 fake.requests.append({"auth": self.headers.get("Authorization"), "body": json.loads(raw)})
+                if on_post:
+                    on_post()
+                if redirect:
+                    self.send_response(redirect[0])
+                    self.send_header("Location", redirect[1])
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if fake.fail:
                     self._send(500, {"error": "boom"})
                     return
@@ -62,7 +77,7 @@ class Fake:
                 self.end_headers()
                 self.wfile.write(data)
 
-        self.server = HTTPServer(("127.0.0.1", 0), H)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.base = f"http://127.0.0.1:{self.server.server_port}/api/v1"
 
@@ -363,3 +378,157 @@ def test_failed_scheduled_runs_wait_the_interval():
     src = (PLUGIN / "Island.qml").read_text()
     assert "root.digestTriedAt = Date.now()" in src
     assert "Digest.due(Math.max(root.digestAt, root.digestTriedAt)" in src
+
+
+@pytest.mark.parametrize("content", [
+    "{not json", "[]", '{"spent": 0.01}', '{"date": "2000-01-01"}', '{"date": "2000-01-01", "spent": "x"}',
+    '{"date": "2000-01-01", "spent": NaN}', '{"date": "2000-01-01", "spent": -1}', "",
+])
+def test_corrupt_ledger_fails_closed_and_is_left_alone(env, tmp_path, content):
+    server = Fake()
+    try:
+        f = spend_file(tmp_path)
+        f.parent.mkdir(parents=True)
+        f.write_text(content)
+        out, _ = run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert server.requests == [] and f.read_text() == content
+    finally:
+        server.close()
+
+
+def test_unreadable_ledger_fails_closed(env, tmp_path):
+    server = Fake()
+    try:
+        spend_file(tmp_path).mkdir(parents=True)  # reading it raises, but not "missing"
+        out, _ = run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert server.requests == []
+    finally:
+        server.close()
+
+
+def load_helper():
+    loader = SourceFileLoader("island_digest", str(HELPER))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    loader.exec_module(module)
+    return module
+
+
+def test_a_call_crossing_midnight_settles_on_its_own_date(env, tmp_path, monkeypatch, capsys):
+    server = Fake(cost=0.01)
+    try:
+        module = load_helper()
+        days = iter(["2000-01-01"])
+        monkeypatch.setattr(module, "today", lambda: next(days, "2000-01-02"))
+        monkeypatch.setenv("PATH", env["PATH"])
+        f = spend_file(tmp_path)
+        f.parent.mkdir(parents=True)
+        f.write_text(json.dumps({"date": "2000-01-01", "spent": 0.02}))
+        payload = {"inbox": INBOX, "settings": {"cap": 0.05, "model": "cheap/model"}}
+        monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(payload).encode())))
+        module.main(["island-digest", "run", "--root", str(tmp_path / "state"), "--endpoint", server.base])
+        assert json.loads(capsys.readouterr().out)["ok"] is True
+        assert json.loads(f.read_text()) == {"date": "2000-01-01", "spent": pytest.approx(0.03)}
+    finally:
+        server.close()
+
+
+LONG_TOKEN = fake("Ab" * 13, "Cd" * 13)
+
+
+@pytest.mark.parametrize("payload", [
+    {"inbox": [{"app": "Mail", "summary": "S", "body": " " * 41 + LONG_TOKEN}]},
+    {"inbox": [{"app": "Mail", "summary": "t " * 20 + LONG_TOKEN, "body": "b"}]},
+    {"agenda": [{"title": "t " * 20 + LONG_TOKEN, "time": "12:00"}]},
+])
+def test_secrets_are_scrubbed_before_fields_are_cut(env, tmp_path, payload):
+    server = Fake()
+    try:
+        run(env, tmp_path, server, payload)
+        assert LONG_TOKEN[:12] not in json.dumps(server.requests[0]["body"])
+    finally:
+        server.close()
+
+
+@pytest.mark.parametrize("code", [301, 302, 303, 307, 308])
+def test_authenticated_post_follows_no_redirect(env, tmp_path, code):
+    target = Fake()
+    server = Fake(redirect=(code, target.base + "/chat/completions"))
+    try:
+        out, _ = run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert server.requests[0]["auth"] == f"Bearer {SENTINEL}"
+        assert target.requests == [] and target.gets == []
+        assert json.loads(spend_file(tmp_path).read_text())["spent"] > 0  # reservation kept
+    finally:
+        server.close()
+        target.close()
+
+
+@pytest.mark.parametrize("pricing", [
+    {"request": "0.10"},
+    {"request": "free"},
+    {"request": "-1"},
+    {"web_search": None},
+    {"a_new_charge": "0.001"},
+    {"overrides": [{"min_prompt_tokens": 1, "request": "0.10"}]},
+    {"overrides": "unknown"},
+])
+def test_charges_that_pass_the_cap_or_cannot_be_bounded_are_refused(env, tmp_path, pricing):
+    server = Fake(price=(0, 0), pricing=pricing)
+    try:
+        out, _ = run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "cap"}
+        assert server.requests == []
+    finally:
+        server.close()
+
+
+def test_per_request_charge_is_reserved(env, tmp_path):
+    server = Fake(price=(0, 0), pricing={"request": "0.01"}, garbled=True)
+    try:
+        run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert json.loads(spend_file(tmp_path).read_text())["spent"] == pytest.approx(0.01)
+    finally:
+        server.close()
+
+
+def test_input_reservation_counts_utf8_bytes(env, tmp_path):
+    server = Fake(price=(0.000001, 0), garbled=True)
+    try:
+        run(env, tmp_path, server, {"inbox": [{"app": "Mail", "summary": "S", "body": "\u6f22" * 80}]})
+        assert json.loads(spend_file(tmp_path).read_text())["spent"] >= (80 * 3 + 64) * 0.000001
+    finally:
+        server.close()
+
+
+def test_two_runs_at_once_cannot_both_pass_the_cap(env, tmp_path):
+    # Each call may cost $0.03 of a $0.05 cap; the reply is slow so the runs overlap.
+    server = Fake(cost=0.03, price=(0, 0.0001), on_post=lambda: time.sleep(1))
+    try:
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(
+            run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})[0])) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        assert sorted(r["ok"] for r in results) == [False, True]
+        assert len(server.requests) == 1
+        assert json.loads(spend_file(tmp_path).read_text())["spent"] == pytest.approx(0.03)
+    finally:
+        server.close()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root ignores directory permissions")
+def test_unsaved_settlement_keeps_the_reservation_and_reports_failure(env, tmp_path):
+    state = spend_file(tmp_path).parent
+    server = Fake(cost=None, on_post=lambda: state.chmod(0o500))
+    try:
+        out, _ = run(env, tmp_path, server, {"inbox": INBOX, "agenda": []})
+        assert out == {"ok": False, "reason": "failed"}
+        assert 0 < json.loads(spend_file(tmp_path).read_text())["spent"] < 0.05
+    finally:
+        state.chmod(0o700)
+        server.close()
