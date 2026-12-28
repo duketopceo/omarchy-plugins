@@ -13,6 +13,12 @@ HELPER = PLUGIN / "bin/island-clipboard"
 NODE = shutil.which("node")
 
 
+def fake(*parts):
+    """A token-shaped test string built from fragments, so the source holds no
+    literal token for secret scanners to flag. Every value here is fake."""
+    return "".join(parts)
+
+
 def fake_home(tmp_path, entries, activate_exit=0):
     """A HOME with a stand-in lukedaduke.copyq plugin whose helpers record their argv."""
     bindir = tmp_path / ".config/omarchy/plugins/lukedaduke.copyq/bin"
@@ -151,12 +157,12 @@ def test_clips_are_prefetched_so_the_first_open_counts_them():
 
 
 @pytest.mark.parametrize("secret", [
-    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
-    "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx",
-    "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    fake("ey", "JhbGciOiJIUzI1NiJ9", ".", "eyJzdWIiOiIxMjM0NTY3ODkwIn0", ".", "dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"),
+    fake("sk-", "ant-api03-", "AbCdEfGhIjKlMnOpQrStUvWx"),
+    fake("gh", "p_", "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789"),
     "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "dGhpcyBpcyBhIGxvbmcgYmFzZTY0IGVuY29kZWQgdG9rZW4gdmFsdWU=",
-    "eyJzdWIiOiJ0ZXN0LXVzZXIiLCJhdWQiOiJ0ZXN0In0x",   # a JWT cut before its first dot
+    fake("ey", "JzdWIiOiJ0ZXN0LXVzZXIiLCJhdWQiOiJ0ZXN0In0x"),   # a JWT cut before its first dot
 ])
 def test_token_shaped_clips_never_reach_the_section(tmp_path, secret):
     fake_home(tmp_path, [text(0, secret), text(1, "one"), text(2, "two"), text(3, "three")])
