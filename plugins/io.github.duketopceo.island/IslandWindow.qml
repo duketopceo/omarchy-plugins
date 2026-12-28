@@ -44,6 +44,7 @@ PanelWindow {
   anchors.top: true
   anchors.left: true
   margins.left: win.leftMargin
+  margins.top: win.barInset
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.namespace: "omarchy-island"
   WlrLayershell.layer: win.windowLayer
@@ -58,9 +59,9 @@ PanelWindow {
   property var chips: Pages.chips({}, {})
   readonly property bool cardShown: Hover.cardShown(win.model)
   readonly property string zone: Hover.zoneFor(win.model)
-  // Recent pointer motion inside the hot zone, for the hover-intent check on
-  // the open timer (Intent.js). Hot-zone coordinates shift when the zone
-  // commits, so the samples start over then, and on leave.
+  // Recent pointer motion on the bar pill, for the hover-intent check on the
+  // open timer (Intent.js). Bar-widget coordinates; cleared when the zone
+  // commits and on leave.
   property var motion: []
 
   // ---- bar host (0.8.0 KTD2-KTD4) ----
@@ -74,11 +75,17 @@ PanelWindow {
   // The pointer crossing between the bar widget and the card leaves one surface
   // before it enters the other; a leave waits one short beat and is dropped if
   // either surface is hovered again, so the handoff never closes or re-arms.
+  // With no card up there is nothing to hand off to: a leave cancels arming at
+  // once, before the open timer can fire.
   function syncHover() {
     var h = hoverHandler.hovered || win.barHovered
     if (h) leaveBeat.stop()
     if (h === win.anyHover) return
-    if (!h) { leaveBeat.restart(); return }
+    if (!h) {
+      if (win.cardShown) leaveBeat.restart()
+      else win.dropHover()
+      return
+    }
     win.anyHover = true
     win.send("enter")
   }
@@ -87,10 +94,17 @@ PanelWindow {
     interval: 60
     onTriggered: {
       if (hoverHandler.hovered || win.barHovered || !win.anyHover) return
-      win.anyHover = false
-      win.motion = []
-      win.send("leave")
+      win.dropHover()
     }
+  }
+  function dropHover() {
+    win.anyHover = false
+    win.motion = []
+    win.send("leave")
+  }
+  // Samples only while arming: the one state whose timer reads them.
+  function barMotion(x, y) {
+    if (win.model.state === "arming") win.motion = Intent.add(win.motion, x, y, Date.now())
   }
   function barHover(hovered) {
     win.barHovered = hovered === true
@@ -109,6 +123,9 @@ PanelWindow {
     win.anchorX = cx
   }
   readonly property int leftMargin: Geom.anchorLeft(win.anchorX, win.winSize.width, win.screen ? win.screen.width : win.winSize.width)
+  // A top bar keeps its own strip: the window, card and input region start
+  // below it, so the bar pill stays clickable while the card is open.
+  readonly property int barInset: win.barItem ? Geom.barInset(win.barItem.barPosition, win.barItem.barHidden, win.barItem.barThickness) : 0
   onZoneChanged: win.motion = []
   onCardShownChanged: {
     if (!win.cardShown) { win.hold.ids = []; win.page = "home"; win.pageWait = false }
@@ -463,14 +480,14 @@ PanelWindow {
   mask: Region { item: hotZone }
 
   // ---- event plumbing ----
-  // A compact click on the pill showing `activity`. A notification
-  // banner opens the Inbox page; a refused click (fullscreen) must not leave
-  // the next open on Inbox.
+  // A compact click on the pill showing `activity`, in either capsule: it
+  // opens the activity's own page. A refused click (fullscreen) must not leave
+  // the next open on that page.
   function clickOpening(activity) {
-    var inbox = !!activity && activity.id === "notification"
-    if (inbox) win.page = "inbox"
+    var target = Presentation.splitTarget(activity)
+    if (target !== "home") win.page = target
     win.send("click")
-    if (inbox && !win.cardShown) win.page = "home"
+    if (target !== "home" && !win.cardShown) win.page = "home"
   }
 
   function send(event) {
@@ -511,14 +528,28 @@ PanelWindow {
   // the window the owner was typing in (KTD4).
   function unfocus() { win.send("unfocus") }
 
+  // The bar pill's main capsule in the hot-zone frame whose screen-local
+  // origin is (ox, oy); without a widget, the virtual pill at the frame's top.
+  function barPillRect(ox, oy) {
+    var item = win.barItem
+    if (!item || typeof item.mapToItem !== "function") return Zone.rect("pill", win.geom)
+    var p = item.mapToItem(null, 0, 0)
+    var r = Geom.barRect(item.barPosition, win.screen.width, win.screen.height, item.barThickness,
+                         { x: p.x, y: p.y, width: item.mainWidth, height: item.height })
+    return { x: r.x - ox, y: r.y - oy, width: r.width, height: r.height }
+  }
+
   function snapshot() {
+    // Where the next open would drop from, not where the last one did.
+    if (!win.cardShown && win.alertShown === null) win.refreshAnchor()
     // The reply keeps the hot-zone frame (Zone.js), so IPC consumers see the same numbers as before.
     var s = Zone.snapshot(win.screen.name, win.model, win.zoneRaw)
     s.zone = win.zone
     s.hidden = win.fullscreenNow
-    s.origin = { x: win.screen.x + (win.screen.width - win.zoneWin.width) / 2, y: win.screen.y }
+    var ox = win.leftMargin + win.zoneDX
+    s.origin = { x: win.screen.x + ox, y: win.screen.y + win.barInset }
     s.window = win.zoneWin
-    s.pillRect = Zone.rect("pill", win.geom)
+    s.pillRect = win.barPillRect(ox, win.barInset)
     s.cardRect = Zone.rect("card", win.geom, null, win.zoneCardH)
     s.mediaTint = win.mediaTop || win.musicOpen ? String(win.mediaTint) : ""
     var pin = card.pinCenter()
@@ -556,10 +587,6 @@ PanelWindow {
     HoverHandler {
       id: hoverHandler
       onHoveredChanged: win.syncHover()
-      // Motion samples only while arming: that is the one state whose timer
-      // reads them, so an open card costs nothing per pointer move.
-      onPointChanged: if (hovered && win.model.state === "arming")
-        win.motion = Intent.add(win.motion, point.position.x, point.position.y, Date.now())
     }
 
     // File drops on the pill (KTD12). Accepts any drag over the hot zone and
@@ -648,6 +675,7 @@ PanelWindow {
           source: win.mediaArt
           colors: artTint.colors
           surface: win.bodyNotch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
+          surfaceAlpha: win.surfaceAlpha
           shown: win.mode === "expanded" && win.musicOpen
         }
 

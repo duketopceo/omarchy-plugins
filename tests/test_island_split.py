@@ -1,4 +1,5 @@
 """Island 0.8.0 U3: two live activities show as two capsules drawn as one liquid body (R11, R12)."""
+import hashlib
 import json
 import re
 import shutil
@@ -84,10 +85,12 @@ def test_reduce_motion_crossfades_without_shader_animation():
     assert re.search(r"Behavior on opacity\s*\{[^{}]*NumberAnimation\s*\{\s*duration:\s*Motion\.SNAP_MS", src)
 
 
-def test_compiled_shader_is_not_older_than_its_source():
-    src = PLUGIN / "shaders/merge.frag"
-    qsb = PLUGIN / "shaders/merge.frag.qsb"
-    assert qsb.is_file() and qsb.stat().st_mtime >= src.stat().st_mtime
+def test_compiled_shader_was_built_from_this_source():
+    # The sidecar records the source each .qsb was built from; after a
+    # recompile: sha256sum merge.frag > merge.frag.sha256 (in shaders/).
+    assert (PLUGIN / "shaders/merge.frag.qsb").is_file()
+    recorded = (PLUGIN / "shaders/merge.frag.sha256").read_text().split()[0]
+    assert recorded == hashlib.sha256((PLUGIN / "shaders/merge.frag").read_bytes()).hexdigest()
 
 
 def test_the_bubble_is_gone():

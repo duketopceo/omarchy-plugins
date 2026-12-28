@@ -111,7 +111,6 @@ def test_hover_over_the_second_capsule_does_not_open_the_card():
 
 def test_surface_handoff_debounces_only_the_leave_edge():
     src = code("IslandWindow.qml")
-    assert "if (!h) { leaveBeat.restart(); return }" in src
     beat = src.split("id: leaveBeat", 1)[1].split("}", 2)[0] + src.split("id: leaveBeat", 1)[1].split("}", 2)[1]
     assert "hoverHandler.hovered || win.barHovered" in beat
 
@@ -133,3 +132,47 @@ def test_settings_shows_the_placement_command_without_a_bar_widget():
     src = code("SettingsPage.qml")
     assert "Object.keys(page.island.barItems || {}).length === 0" in src
     assert "omarchy bar put io.github.duketopceo.island center" in src
+
+
+def test_leave_cancels_arming_at_once_and_only_an_open_card_waits():
+    src = code("IslandWindow.qml")
+    assert re.search(r"if \(!h\) \{\s*if \(win\.cardShown\) leaveBeat\.restart\(\)\s*else win\.dropHover\(\)\s*return", src)
+
+
+def test_bar_pointer_motion_feeds_the_intent_sampler():
+    assert "w.win.barMotion(point.position.x, point.position.y)" in code("IslandBar.qml")
+    src = code("IslandWindow.qml")
+    body = src.split("function barMotion(", 1)[1].split("\n  }", 1)[0]
+    assert 'win.model.state === "arming"' in body and "Intent.add(" in body
+    assert src.count("Intent.add(") == 1
+
+
+def test_either_capsule_tap_opens_the_activity_page():
+    src = code("IslandWindow.qml")
+    body = src.split("function clickOpening(", 1)[1].split("\n  }", 1)[0]
+    assert "Presentation.splitTarget(activity)" in body
+
+
+@pytest.mark.parametrize("args,inset", [
+    ("'top',false,26", 26), ("'top',false,32.4", 32), ("'top',true,26", 0),
+    ("'bottom',false,26", 0), ("'left',false,28", 0),
+])
+def test_only_a_shown_top_bar_pushes_the_window_down(args, inset):
+    assert geom(f"G.barInset({args})") == inset
+
+
+@pytest.mark.parametrize("position,x,y", [
+    ("top", 900, 2), ("bottom", 900, 1056), ("right", 2794, 2), ("left", 900, 2),
+])
+def test_bar_rect_moves_to_screen_coordinates(position, x, y):
+    r = geom(f"G.barRect('{position}',1920,1080,26,{{x:900,y:2,width:220,height:22}})")
+    assert r == {"x": x, "y": y, "width": 220, "height": 22}
+
+
+def test_window_starts_below_the_bar_and_reports_its_real_placement():
+    src = code("IslandWindow.qml")
+    assert "margins.top: win.barInset" in src and "Geom.barInset(" in src
+    body = src.split("function snapshot()", 1)[1].split("\n  }", 1)[0]
+    assert "var ox = win.leftMargin + win.zoneDX" in body
+    assert "win.screen.x + ox" in body and "win.screen.y + win.barInset" in body
+    assert "win.barPillRect(ox, win.barInset)" in body

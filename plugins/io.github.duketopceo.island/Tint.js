@@ -43,21 +43,38 @@ function pick(colors, surface) {
   return best
 }
 
+// The colour a surface of this alpha shows over its worst backdrop for `ink`:
+// white behind light ink, black behind dark ink.
+function behind(surface, alpha, ink) {
+  var a = Math.max(0, Math.min(1, alpha))
+  var back = _luminance(ink) > _luminance(surface) ? 1 : 0
+  return { r: surface.r * a + back * (1 - a), g: surface.g * a + back * (1 - a), b: surface.b * a + back * (1 - a) }
+}
+
+function _reads(under, inks) {
+  for (var i = 0; i < inks.length; i++) if (contrast(under, inks[i]) < 4.5) return false
+  return true
+}
+
+// washDim()'s answer when no black overlay can reach 4.5:1: drop the wash.
+var NO_DIM = -1
+
 // The smallest alpha of a black overlay on `artRgb` that holds 4.5:1 under
-// `textRgb`; 0 when it already does, or when the text is too dark for a black
-// overlay to help.
-function washDim(artRgb, textRgb) {
-  var black = { r: 0, g: 0, b: 0 }
-  if (contrast(artRgb, textRgb) >= 4.5 || contrast(black, textRgb) < 4.5) return 0
+// every ink (one colour or a list); 0 when they already read, NO_DIM when an
+// ink is too dark for a black overlay to help.
+function washDim(artRgb, inks) {
+  var list = Array.isArray(inks) ? inks : [inks]
+  if (_reads(artRgb, list)) return 0
+  if (!_reads({ r: 0, g: 0, b: 0 }, list)) return NO_DIM
   var lo = 0
   var hi = 1
   for (var i = 0; i < 16; i++) {
     var mid = (lo + hi) / 2
     var under = { r: artRgb.r * (1 - mid), g: artRgb.g * (1 - mid), b: artRgb.b * (1 - mid) }
-    if (contrast(under, textRgb) >= 4.5) hi = mid
+    if (_reads(under, list)) hi = mid
     else lo = mid
   }
   return hi
 }
 
-if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick, washDim: washDim }
+if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick, behind: behind, washDim: washDim, NO_DIM: NO_DIM }

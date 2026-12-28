@@ -79,5 +79,22 @@ def test_wash_dim_is_zero_when_text_already_reads():
     assert js("washDim", c(32 / 255, 32 / 255, 64 / 255), WHITE) == 0
 
 
-def test_wash_dim_is_zero_when_a_dark_overlay_cannot_help_dark_text():
-    assert js("washDim", c(0.2, 0.2, 0.2), BLACK) == 0
+def test_wash_dim_says_so_when_a_dark_overlay_cannot_help_dark_text():
+    assert js("washDim", c(0.2, 0.2, 0.2), BLACK) == -1
+    # white surface, grey ink, black art at the wash's top alpha
+    assert js("washDim", c(0.74, 0.74, 0.74), c(0.4, 0.4, 0.4)) == -1
+
+
+def test_wash_dim_protects_the_dimmer_of_two_inks():
+    surface, text, caption = c(0.1, 0.1, 0.1), c(0.9, 0.9, 0.9), c(0.6, 0.6, 0.6)
+    washed = c(*(surface[k] * 0.74 + 0.26 for k in "rgb"))
+    assert js("washDim", washed, text) == 0
+    alpha = js("washDim", washed, [text, caption])
+    assert 0 < alpha < 1
+    assert js("contrast", dimmed(washed, alpha), caption) >= 4.5
+
+
+def test_behind_composites_glass_over_the_worst_backdrop():
+    assert js("behind", BLACK, 0.78, WHITE)["r"] == pytest.approx(0.22)
+    assert js("behind", WHITE, 0.78, BLACK)["r"] == pytest.approx(0.78)
+    assert js("behind", c(0.3, 0.3, 0.3), 1, WHITE)["r"] == pytest.approx(0.3)

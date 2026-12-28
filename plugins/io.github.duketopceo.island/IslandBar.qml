@@ -67,6 +67,16 @@ Item {
     else if (!w.opened && typeof w.bar.releasePopout === "function") w.bar.releasePopout(w)
   }
 
+  // ---- placement, read by the window (card inset and IPC state) ----
+  readonly property string barPosition: w.bar && w.bar.position ? String(w.bar.position) : "top"
+  readonly property bool barHidden: w.bar ? w.bar.barHidden === true : false
+  // The bar surface's own depth: barSize, or more under a notch floor.
+  readonly property real barThickness: {
+    var d = !w.hostWindow ? 0 : (w.barPosition === "left" || w.barPosition === "right" ? w.hostWindow.width : w.hostWindow.height)
+    return d > 0 ? d : w.barSize
+  }
+  readonly property real mainWidth: w.target.width
+
   // ---- size: the pill sits inside the bar's height ----
   readonly property int barSize: w.bar && w.bar.barSize > 0 ? w.bar.barSize : 26
   readonly property int pillH: Math.max(18, w.barSize - 4)
@@ -153,6 +163,8 @@ Item {
   onOverMainChanged: if (w.win) w.win.barHover(w.overMain)
   HoverHandler {
     id: hover
+    // Motion samples for the window's hover-intent check (a fast pass must not open).
+    onPointChanged: if (w.win && w.overMain) w.win.barMotion(point.position.x, point.position.y)
   }
 
   // One handler for both capsules: a tap right of the gap is the second's.
