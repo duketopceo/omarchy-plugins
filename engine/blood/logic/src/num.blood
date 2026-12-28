@@ -1,0 +1,30 @@
+namespace logic
+
+/// Every call returns how many numbers it wrote, or one of these.
+pub const BAD_SHAPE: i32 = -1
+pub const BAD_VALUE: i32 = -2
+
+/// JavaScript's `Math.round`: halves go up.
+pub fn round_half_up(x: f64) -> f64 {
+    let low = std.f64.floor(x)
+    if x - low >= 0.5 { low + 1.0 } else { low }
+}
+
+pub fn flag(b: bool) -> f64 { if b { 1.0 } else { 0.0 } }
+
+pub fn is_set(x: f64) -> bool { x > 0.5 }
+
+/// A whole number small enough to be exact, or nothing.
+pub fn whole(x: f64) -> Option<i64> {
+    if !std.f64.is_finite(x) { return .None }
+    if std.f64.abs(x) > 9007199254740991.0 { return .None }
+    if std.f64.floor(x) != x { return .None }
+    .Some(x.to_i64())
+}
+
+pub fn all_finite(xs: [f64]) -> bool {
+    for x in xs {
+        if !std.f64.is_finite(x) { return false }
+    }
+    true
+}

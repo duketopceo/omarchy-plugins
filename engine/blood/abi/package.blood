@@ -1,0 +1,6 @@
+Package {
+    name: "island_core"
+    deps: [Dep { name: "logic" }]
+    caps: []
+    ffi: Ffi { symbols: ["island_*"] }
+}

@@ -1,0 +1,150 @@
+namespace logic
+
+const MAX_SLOTS: u64 = 3
+const MAX_ITEMS: i64 = 64
+const HEAD: u64 = 7
+const ITEM: u64 = 6
+
+fn card_only(input: [f64], i: i64) -> bool { is_set(input[HEAD + ITEM * i.to_u64() + 4]) }
+
+fn key_of(input: [f64], i: i64) -> i64 { input[HEAD + ITEM * i.to_u64() + 5].to_i64() }
+
+/// Live items, highest priority first; ties keep list order.
+fn sorted_live(input: [f64], n: u64) -> Vec<i64> {
+    let now = input[1]
+    let order: Vec<i64> = []
+    for i in 0..n {
+        let at = HEAD + ITEM * i
+        let live = is_set(input[at]) && (!is_set(input[at + 1]) || now < input[at + 2])
+        if live { order.push(i.to_i64()) }
+    }
+    order.sort_by({ (a: i64, b: i64) -> Ordering =>
+        let pa = input[HEAD + ITEM * a.to_u64() + 3]
+        let pb = input[HEAD + ITEM * b.to_u64() + 3]
+        if pa > pb { Ordering.Less } else if pb > pa { Ordering.Greater } else { a.cmp(b) }
+    })
+    order
+}
+
+/// Which activity is on top, second and in the rows.
+/// in: card shown, now, held count, held 0..2 (a key or -1), n,
+///     then n of (active, has until, until, priority, card only, key)
+///     A key is the index of the first item with the same id.
+/// out: top, second, row 0, row 1, held count, held 0..2 (indexes or -1)
+pub fn rank(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() < HEAD || out.len() < 8 { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let .Some(n) = whole(input[6]) else { return BAD_VALUE }
+    if n < 0 || n > MAX_ITEMS || input.len() != HEAD + ITEM * n.to_u64() { return BAD_SHAPE }
+    let .Some(held_n) = whole(input[2]) else { return BAD_VALUE }
+    if held_n < 0 || held_n > 3 { return BAD_VALUE }
+    for i in 0..n {
+        let .Some(k) = whole(input[HEAD + ITEM * i.to_u64() + 5]) else { return BAD_VALUE }
+        if k < 0 || k > i { return BAD_VALUE }
+    }
+    let order = sorted_live(input, n.to_u64())
+    let slots: [i64; 3] = [-1, -1, -1]
+
+    if !is_set(input[0]) {
+        let used: u64 = 0
+        for i in order {
+            if used < MAX_SLOTS && !card_only(input, i) {
+                slots[used] = i
+                used = used + 1
+            }
+        }
+        out[0] = slots[0].to_f64()
+        out[1] = slots[1].to_f64()
+        out[2] = slots[1].to_f64()
+        out[3] = slots[2].to_f64()
+        out[4] = 0.0
+        for h in 5..8u64 { out[h] = -1.0 }
+        return 8
+    }
+
+    let taken: Vec<i64> = []
+    for h in 0..held_n.to_u64() {
+        let .Some(want) = whole(input[3 + h]) else { return BAD_VALUE }
+        let found: i64 = -1
+        for i in order {
+            if key_of(input, i) == want { found = i }
+        }
+        if found >= 0 && !taken.contains(want) && !(h == 0 && card_only(input, found)) {
+            slots[h] = found
+            taken.push(want)
+        }
+    }
+    for s in 0..MAX_SLOTS {
+        if slots[s] < 0 {
+            for i in order {
+                let k = key_of(input, i)
+                if slots[s] < 0 && !taken.contains(k) && !(s == 0 && card_only(input, i)) {
+                    slots[s] = i
+                    taken.push(k)
+                }
+            }
+        }
+    }
+    let top = slots[0]
+    let a = slots[1]
+    let b = slots[2]
+    if a < 0 { a = b; b = -1 }
+    if top < 0 {
+        if a >= 0 && !card_only(input, a) {
+            top = a
+            a = b
+            b = -1
+        } else if b >= 0 && !card_only(input, b) {
+            top = b
+            b = -1
+        }
+    }
+    let second: i64 = if a >= 0 && !card_only(input, a) { a } else { -1 }
+    let count: i64 = 0
+    if top >= 0 || a >= 0 {
+        count = 1
+        if a >= 0 { count = count + 1 }
+        if b >= 0 { count = count + 1 }
+    }
+    out[0] = top.to_f64()
+    out[1] = second.to_f64()
+    out[2] = a.to_f64()
+    out[3] = b.to_f64()
+    out[4] = count.to_f64()
+    out[5] = top.to_f64()
+    out[6] = a.to_f64()
+    out[7] = b.to_f64()
+    8
+}
+
+/// Open tasks with a date by date, then the newest; done ones last, newest first.
+/// in: n of (done, has due, due, added)
+/// out: the order, as indexes
+pub fn todo_order(input: [f64], mut out: [f64]) -> i32 {
+    if input.len() % 4 != 0 || input.len() > 4 * 300 { return BAD_SHAPE }
+    let n = input.len() / 4
+    if out.len() < n { return BAD_SHAPE }
+    if !all_finite(input) { return BAD_VALUE }
+    let order: Vec<u64> = []
+    for i in 0..n { order.push(i) }
+    order.sort_by({ (a: u64, b: u64) -> Ordering => todo_cmp(input, a, b) })
+    for i in 0..n { out[i] = order[i].to_f64() }
+    n.to_i32()
+}
+
+fn todo_cmp(input: [f64], a: u64, b: u64) -> Ordering {
+    let ga = todo_group(input, a)
+    let gb = todo_group(input, b)
+    if ga != gb { return ga.cmp(gb) }
+    if ga == 0 && input[4 * a + 2] != input[4 * b + 2] {
+        return if input[4 * a + 2] < input[4 * b + 2] { Ordering.Less } else { Ordering.Greater }
+    }
+    if input[4 * a + 3] != input[4 * b + 3] {
+        return if input[4 * a + 3] > input[4 * b + 3] { Ordering.Less } else { Ordering.Greater }
+    }
+    a.cmp(b)
+}
+
+fn todo_group(input: [f64], i: u64) -> u64 {
+    if is_set(input[4 * i]) { 2 } else if is_set(input[4 * i + 1]) { 0 } else { 1 }
+}
