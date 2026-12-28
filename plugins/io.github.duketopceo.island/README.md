@@ -390,7 +390,7 @@ Island writes nothing else there.
 | `reminders` | true | true/false | show the countdown of the next `omarchy-reminder` timer (off stops the poll) |
 | `alerts` | true | true/false | show transient alerts |
 | `weather` | true | true/false | show the weather on Home (only while Omarchy's weather widget is in the bar) |
-| `agents` | true | true/false | show the Agents page (off stops its reads) |
+| `agents` | false | true/false | show the Agents page (off stops its reads) |
 | `messages` | true | true/false | show the Messages page from Blip's unread counts |
 | `dayflow` | true | true/false | show the Dayflow page |
 | `shots` | true | true/false | show the Shots page |
