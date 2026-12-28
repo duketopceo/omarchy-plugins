@@ -237,10 +237,11 @@ PanelWindow {
 
   // ---- background blur (KTD9) ----
   // `glass` lowers the capsule surface alpha to the Edge.js floor so a compositor
-  // blur rule can show through. Cutout screens stay opaque. Island never reads
-  // or writes Hyprland config; the rule is documented in the README.
+  // blur rule can show through, on every screen; only the notch-fused body
+  // stays opaque. Island never reads or writes Hyprland config; the rule is
+  // documented in the README.
   readonly property real surfaceAlpha: Edge.surfaceAlpha(win.island && win.island.settings ? win.island.settings.glass === true : false,
-                                                        win.geom.hasCutout)
+                                                        win.bodyNotch)
 
   // ---- edge light (KTD10, R20) ----
   // Edge.js maps the top activity, the working-agent count and the newest alert id

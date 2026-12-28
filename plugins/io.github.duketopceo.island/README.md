@@ -43,9 +43,10 @@ place. The `edgeLight` setting (Settings, Appearance) turns it off.
 
 ### Background blur
 
-The `glass` setting (Settings, Appearance, "Background blur"; default off) lowers the pill and
-card surface to 78% opacity on screens without a camera cutout, so a compositor blur can show
-through. On a cutout screen the pill stays opaque black so it still fuses with the camera cutout.
+The `glass` setting (Settings, Appearance, "Background blur"; default off) lowers the card and
+alert surface to 78% opacity on every screen, the notched laptop screen included, so a compositor
+blur can show through (0.8.0: the card drops from the bar, not over the camera). The pill itself
+is part of the bar and follows the bar's own background (`omarchy bar background`).
 Island only makes the surface translucent: the blur itself is a Hyprland layer rule you add
 yourself. Island never changes Hyprland config. In your Lua config (for example
 `~/.config/hypr/hyprland.lua`):

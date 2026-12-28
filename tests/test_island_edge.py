@@ -69,7 +69,8 @@ def test_progress_out_of_range_is_not_a_fill_and_timer_progress_is_elapsed_share
 
 
 @needs_node
-def test_glass_alpha_is_capsule_only_with_a_078_floor():
+def test_glass_alpha_is_078_unless_the_body_is_fused_to_the_camera():
+    # 0.8.0 U6: the second argument is "fused to the camera cutout", not "screen has a cutout".
     assert edge("M.surfaceAlpha(true, false)") == pytest.approx(0.78)
     assert edge("M.surfaceAlpha(true, true)") == 1
     assert edge("M.surfaceAlpha(false, false)") == 1
@@ -106,9 +107,10 @@ def test_edge_line_sits_inside_the_rim_and_is_hidden_when_off():
     assert re.search(r"visible:\s*win\.edgeVisible", block)
 
 
-def test_glass_lowers_the_surface_alpha_through_edge_js_and_cutout_stays_opaque():
+def test_glass_reaches_the_card_on_cutout_screens_and_only_the_notch_body_stays_opaque():
     t = window()
-    assert "Edge.surfaceAlpha(" in t and "hasCutout" in t.split("Edge.surfaceAlpha(", 1)[1].split(")", 1)[0]
+    args = t.split("Edge.surfaceAlpha(", 1)[1].split(")", 1)[0]
+    assert "win.bodyNotch" in args and "hasCutout" not in args
     fill = t.split("ShapePath {", 1)[1].split("strokeWidth: -1", 1)[0]
     assert "Qt.alpha(" in fill and "surfaceAlpha" in fill
     assert "Qt.rgba(0, 0, 0, 1)" in fill   # the notch body stays pure black
