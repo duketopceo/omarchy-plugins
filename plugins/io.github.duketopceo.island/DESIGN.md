@@ -188,12 +188,12 @@ Nothing live: right ear shows the short date (`Fri 18`). Mic and camera dots sit
 
 ## Surface: Two-slot
 
-The second live activity is a detached 28 px bubble beside the pill (8 px gap), drawn when a second non-cardOnly activity is live. Example: media on top, a timer second.
+The split pill (`SplitPill.qml`): while a second non-cardOnly activity is live the pill pulls apart into two capsules, 6 px apart, drawn as one smooth-min body by `shaders/merge.frag`. The main capsule keeps the time, privacy dots and the higher-priority activity; the second shows the other's glyph and short text (elided at 120 px). The neck follows the `open` spring apart and the `close` spring back; at rest nothing animates. Reduce-motion fades the second capsule in and out. Example: a timer in the main capsule, media second.
 
 ```text
-──────╯                                   ╰──────   ╭────╮
-      │12:41      [camera cutout]    [g]2:41│   │[g] │
-      ╰───────────────────────────────────╯   ╰────╯
+╭──────────────────────╮ ╭──────────╮
+│12:41          [g]2:41│ │[g] Title │
+╰──────────────────────╯ ╰──────────╯
 ```
 
 ## Surface: Media pill

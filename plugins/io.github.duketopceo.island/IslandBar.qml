@@ -2,10 +2,11 @@ import QtQuick 6.11
 import Quickshell
 import qs.Commons as Commons
 import "Presentation.js" as Presentation
+import "Activity.js" as Activity
 import "Tokens.js" as Tokens
 
 // Island's bar widget (0.8.0, KTD1-KTD4): the pill, drawn in the Omarchy
-// bar's center section. All state lives in the plugin's service (Island.qml),
+// bar's center section, split in two while a second activity is live (KTD5). All state lives in the plugin's service (Island.qml),
 // reached through the shell's own-service lookup; this item only draws the
 // pill and forwards hover, clicks and file drops to its screen's window,
 // which drops the card from here. One instance per bar surface (monitor).
@@ -69,24 +70,31 @@ Item {
   // ---- size: the pill sits inside the bar's height ----
   readonly property int barSize: w.bar && w.bar.barSize > 0 ? w.bar.barSize : 26
   readonly property int pillH: Math.max(18, w.barSize - 4)
-  readonly property var layoutTop: w.win ? w.win.layout.top : null
+  // The activities the pill shows: main capsule and, or null, the second.
+  // Priority order, never the open card's held order, so the halves never swap
+  // while the card is open (Activity.js with no hold, as when closed).
+  readonly property var barLayout: w.island ? Activity.layout(w.island.activities, [], false, w.island.now) : null
+  readonly property var slots: Presentation.split(w.barLayout)
+  readonly property var layoutTop: w.slots.main
   readonly property int dots: (w.island && w.island.micInUse ? 1 : 0) + (w.island && w.island.cameraInUse ? 1 : 0)
   // The bar's center is never at a camera cutout (the shell moves it beside the
   // right section there), so the pill is always a plain capsule (R3, A1).
   readonly property var target: Presentation.compact({ cameraWidth: 0, compactHeight: w.pillH, hasCutout: false },
                                                      pill.wantEar, { dots: w.dots, media: w.layoutTop !== null && w.layoutTop.id === "media" })
-  implicitWidth: w.target.width
+  implicitWidth: body.extent
   implicitHeight: w.barSize
   visible: w.service !== null
 
-  Rectangle {
-    id: capsule
+  SplitPill {
+    id: body
     anchors.verticalCenter: parent.verticalCenter
-    width: w.target.width
+    width: parent.width
     height: w.pillH
-    radius: height / 2
-    color: hover.hovered || w.opened ? Qt.alpha(w.ink, 0.14) : Qt.alpha(w.ink, 0.07)
-    Behavior on color { ColorAnimation { duration: Commons.Style.duration(120) } }
+    mainWidth: w.target.width
+    activity: w.slots.second
+    textColor: w.ink
+    fill: hover.hovered || w.opened ? Qt.alpha(w.ink, 0.14) : Qt.alpha(w.ink, 0.07)
+    Behavior on fill { ColorAnimation { duration: Commons.Style.duration(120) } }
   }
   readonly property color ink: w.bar && w.bar.foreground !== undefined ? w.bar.foreground : Commons.Color.popups.text
 
@@ -110,15 +118,16 @@ Item {
     cameraInUse: w.island ? w.island.cameraInUse : false
   }
 
-  // Edge light (R20) along the capsule's bottom, as the 0.7.0 pill had it.
+  // Edge light (R20) along the main capsule's bottom, as the 0.7.0 pill had it.
   Rectangle {
     readonly property string m: w.win ? w.win.edge.mode : "off"
     visible: m !== "off" && !w.opened && w.win !== null && !w.win.fullscreenNow
-    anchors.horizontalCenter: capsule.horizontalCenter
-    y: capsule.y + capsule.height - height - 1
+    readonly property real run: body.mainWidth - body.height
+    x: (body.mainWidth - width) / 2
+    y: body.y + body.height - height - 1
     height: Tokens.EDGE_LIGHT_H
     radius: 1
-    width: m === "fill" ? (capsule.width - capsule.radius * 2) * (w.win ? w.win.edge.progress : 0) : capsule.width - capsule.radius * 2
+    width: m === "fill" ? run * (w.win ? w.win.edge.progress : 0) : run
     color: m === "sweep" ? Commons.Color.urgent : Commons.Color.accent
     opacity: m === "breathe" ? 0.7 : 1
   }
@@ -128,8 +137,26 @@ Item {
     onHoveredChanged: if (w.win) w.win.barHover(hovered)
   }
 
+  // One handler for both capsules: a tap right of the gap is the second's.
   TapHandler {
-    onTapped: if (w.win) { if (w.win.cardShown) w.win.closeByIpc(); else w.win.clickOpening(w.layoutTop) }
+    onTapped: function(point) {
+      if (!w.win) return
+      if (w.slots.second && point.position.x >= body.secondX) w.openSecond(w.slots.second)
+      else if (w.win.cardShown) w.win.closeByIpc()
+      else w.win.clickOpening(w.layoutTop)
+    }
+  }
+
+  // Open the card on the second activity's page with that activity on top, so
+  // on Home it is the hero. Hover may have opened the card already: then the
+  // hold is replaced rather than mutated, so the layout re-reads it.
+  function openSecond(second) {
+    if (w.win.cardShown) w.win.hold = { ids: [String(second.id)] }
+    else w.win.hold.ids = [String(second.id)]
+    w.win.page = Presentation.splitTarget(second)
+    w.win.clickOpening(second)
+    // A refused click (fullscreen) must not leave the next open on that page.
+    if (!w.win.cardShown) w.win.page = "home"
   }
 
   // File drops on the pill go to the shelf (KTD12), as on the 0.7.0 pill.

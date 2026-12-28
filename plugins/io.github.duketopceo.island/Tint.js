@@ -43,4 +43,21 @@ function pick(colors, surface) {
   return best
 }
 
-if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick }
+// The smallest alpha of a black overlay on `artRgb` that holds 4.5:1 under
+// `textRgb`; 0 when it already does, or when the text is too dark for a black
+// overlay to help.
+function washDim(artRgb, textRgb) {
+  var black = { r: 0, g: 0, b: 0 }
+  if (contrast(artRgb, textRgb) >= 4.5 || contrast(black, textRgb) < 4.5) return 0
+  var lo = 0
+  var hi = 1
+  for (var i = 0; i < 16; i++) {
+    var mid = (lo + hi) / 2
+    var under = { r: artRgb.r * (1 - mid), g: artRgb.g * (1 - mid), b: artRgb.b * (1 - mid) }
+    if (contrast(under, textRgb) >= 4.5) hi = mid
+    else lo = mid
+  }
+  return hi
+}
+
+if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick, washDim: washDim }

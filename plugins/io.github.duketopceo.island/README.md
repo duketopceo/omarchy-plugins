@@ -129,7 +129,7 @@ not accept just opens Blip); muted chats are listed last and dimmed.
 ## Presentation
 
 - **Black on the notch.** On a MacBook panel with a camera cutout the closed
-  pill (and the bubble) is pure black, so it merges with the cutout. Text and
+  pill is pure black, so it merges with the cutout. Text and
   accents keep the theme's colors (the theme background is used for text when
   the theme's text would not read on black). The open card and alerts use the
   theme's popup colors on every screen; screens without a cutout keep the
@@ -138,9 +138,13 @@ not accept just opens Blip); muted chats are listed last and dimmed.
   settle; closing eases out. The pill's width follows its content (each ear
   56 to 120 px). With reduced motion (Hyprland animations off) everything
   snaps.
-- **Split bubble.** With two live activities the second is a small circle to
-  the right of the pill. Hovering it opens the card as usual; clicking it opens
-  the card with that activity on top.
+- **Split pill.** With two live activities the pill pulls apart into two
+  capsules like one liquid body: the higher-priority activity stays with the
+  clock and privacy dots, the other gets its glyph and short text in a capsule
+  to the right; they rejoin when one ends. Hovering either opens the card as
+  usual. Clicking the second opens that activity's page (media: Music,
+  notification: Inbox, agents: Agents, anything else: Home with it on top).
+  With reduced motion the second capsule fades in and out instead.
 - **Alerts.** For about 3 s the island grows to say: charging started
   (battery ring and percent), timer done, a Bluetooth audio device connected
   (name and battery), Do Not Disturb on or off, and microphone muted or on.
@@ -159,7 +163,7 @@ not accept just opens Blip); muted chats are listed last and dimmed.
 
 What is happening now shows in the pill's right ear (glyph and a short form,
 such as `0:12` or `46%`); with nothing live the ear shows the date. A second
-live activity shows as the split bubble beside the pill. On the card's Home
+live activity shows in the split pill's second capsule. On the card's Home
 page up to three activities get a row each with their controls (the timer keeps
 pause or resume, +1 min and cancel); the media row opens Music. While the card
 is open nothing moves under the pointer: a new activity takes a free row, never
@@ -179,7 +183,7 @@ the top.
 | Media | MPRIS | art, title and artist, scrub, previous, play or pause, next | 50 |
 | Calendar | `bin/island-calendar` (see below) | next event title and time, Join for a meeting link | 40 |
 | Charging | `/sys/class/power_supply` | percent and time to full, about 6 s | 30 |
-| Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the ear or bubble | 20 |
+| Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the pill | 20 |
 | File shelf | files dropped on the pill | "N on shelf"; card only | 10 |
 | Your scripts | `bin/island-live` (see Scripting) | text and a card line; display only | 20-45, always below Island's own attention activities |
 
@@ -471,8 +475,7 @@ stays until the pointer has entered and left it, or 5 s pass untouched.
 `window`, `pinCenter`, `hidden`, `mediaTint`), the
 `top` and `second` activity ids, the card's `held` order, `activities`
 (every live activity's `id`, `priority`, `text` and `card`), `presentation`
-(`mode`: compact, split, alert or expanded; `surface`; pill and ear width;
-`bubble`), the shown `alert`, the card's `page`, `chips` and `more` list (as
+(`mode`: compact, alert or expanded; `surface`; pill and ear width), the shown `alert`, the card's `page`, `chips` and `more` list (as
 committed when it last opened), and `indicators` (`mic`, `camera`, `dnd`,
 `dndAvailable`, `recording`, `micMuted`).
 

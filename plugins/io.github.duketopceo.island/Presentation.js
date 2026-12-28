@@ -5,7 +5,6 @@
 
 var EAR_MIN = 56
 var EAR_MAX = 120
-var BUBBLE_GAP = 6
 var DOT_SIZE = 8
 var DOT_GAP = 4
 var DOT_PAD = 6     // space between the camera cutout and the first dot
@@ -24,7 +23,7 @@ function _num(v) {
 
 // "notch" (black, matches the cutout) only for the compact pill on a cutout.
 function surface(hasCutout, mode) {
-  return hasCutout && (mode === "compact" || mode === "split") ? "notch" : "theme"
+  return hasCutout && mode === "compact" ? "notch" : "theme"
 }
 
 function _lin(c) {
@@ -55,7 +54,7 @@ var MEDIA_EAR_MIN = 36
 var MEDIA_GAP = 16
 
 // wantEar: content width the widest ear needs, padding included.
-// opts = { bubble: bool, dots: int, media?: bool, screenWidth?: number }
+// opts = { dots: int, media?: bool, screenWidth?: number }
 function compact(geom, wantEar, opts) {
   var o = opts || {}
   var dotSlot = o.dots > 0 ? DOT_SLOT : 0
@@ -73,8 +72,7 @@ function compact(geom, wantEar, opts) {
     height: height,
     earWidth: ear,
     textWidth: Math.max(0, ear - dotSlot),
-    dotSlot: dotSlot,
-    bubble: o.bubble ? { offset: width + BUBBLE_GAP, size: height } : null
+    dotSlot: dotSlot
   }
 }
 
@@ -96,8 +94,18 @@ function showAlert(s) {
   return s.state === "closed" && !s.fullscreen && !s.cardShown
 }
 
-function bubbleVisible(hasSecond, alertShowing, cardShown) {
-  return !!hasSecond && !alertShowing && !cardShown
+// ---- split pill (KTD5) ----
+// The pill's two slots from Activity.layout(): the main capsule's activity and
+// the second capsule's, never more.
+function split(layout) {
+  return { main: (layout && layout.top) || null, second: (layout && layout.second) || null }
+}
+
+// The card page a tap on the second capsule opens; anything without a page of
+// its own is Home's hero.
+var SPLIT_PAGES = { "media": "music", "notification": "inbox", "agent-attention": "agents" }
+function splitTarget(activity) {
+  return (activity && SPLIT_PAGES[activity.id]) || "home"
 }
 
 // ---- list pages (Inbox, Shelf) ----
@@ -113,8 +121,8 @@ function listHeight(o) {
 
 if (typeof module !== "undefined") module.exports = {
   reservedRows: reservedRows, listHeight: listHeight,
-  EAR_MIN: EAR_MIN, EAR_MAX: EAR_MAX, BUBBLE_GAP: BUBBLE_GAP, DOT_SIZE: DOT_SIZE,
+  EAR_MIN: EAR_MIN, EAR_MAX: EAR_MAX, DOT_SIZE: DOT_SIZE,
   DOT_GAP: DOT_GAP, DOT_PAD: DOT_PAD, DOT_SLOT: DOT_SLOT, MEDIA_EAR_MIN: MEDIA_EAR_MIN, MEDIA_GAP: MEDIA_GAP, ALERT_W: ALERT_W, ALERT_H: ALERT_H,
   surface: surface, contrast: contrast, textOnBlack: textOnBlack,
-  compact: compact, cardHeight: cardHeight, alertSize: alertSize, showAlert: showAlert, bubbleVisible: bubbleVisible
+  compact: compact, cardHeight: cardHeight, alertSize: alertSize, showAlert: showAlert, split: split, splitTarget: splitTarget
 }

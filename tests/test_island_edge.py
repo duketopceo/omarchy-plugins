@@ -85,14 +85,14 @@ def test_window_draws_a_two_px_edge_line_from_edge_js():
     t = window()
     assert 'import "Edge.js" as Edge' in t
     assert "Edge.step(" in t and "Edge.timerProgress(" in t
-    block = t.split("id: edgeLine", 1)[1].split("Bubble {", 1)[0]
+    block = t.split("id: edgeLine", 1)[1]
     assert re.search(r"height:\s*(2\b|Tokens\.EDGE_LIGHT_H\b)", block)   # Tokens pins EDGE_LIGHT_H == 2
     assert "Commons.Color.accent" in block and "Commons.Color.urgent" in block
 
 
 def test_edge_animation_runs_only_in_breathe_or_sweep_while_visible_and_is_static_under_reduce_motion():
     t = window()
-    block = t.split("id: edgeLine", 1)[1].split("Bubble {", 1)[0]
+    block = t.split("id: edgeLine", 1)[1]
     runs = re.findall(r"running:\s*([^\n]+)", block)
     assert len(runs) >= 2
     assert any("breathe" in r and "edgeVisible" in r and "reduceMotion" in r for r in runs)
@@ -101,7 +101,7 @@ def test_edge_animation_runs_only_in_breathe_or_sweep_while_visible_and_is_stati
 
 
 def test_edge_line_sits_inside_the_rim_and_is_hidden_when_off():
-    block = window().split("id: edgeLine", 1)[1].split("Bubble {", 1)[0]
+    block = window().split("id: edgeLine", 1)[1]
     assert "normalBorderWidth" in block
     assert re.search(r"visible:\s*win\.edgeVisible", block)
 

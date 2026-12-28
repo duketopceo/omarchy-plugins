@@ -201,15 +201,13 @@ PanelWindow {
   }
   onModelChanged: win.refreshAlert()
 
-  readonly property bool hasSecond: win.layout.second !== null
-  readonly property bool bubbleShown: Presentation.bubbleVisible(win.hasSecond, win.alertShown !== null, win.cardShown)
-  readonly property string mode: win.cardShown ? "expanded" : (win.alertShown !== null ? "alert" : (win.bubbleShown ? "split" : "compact"))
+  readonly property string mode: win.cardShown ? "expanded" : (win.alertShown !== null ? "alert" : "compact")
   readonly property bool notch: Presentation.surface(win.geom.hasCutout, win.mode) === "notch"
   readonly property int dotCount: (win.island && win.island.micInUse ? 1 : 0) + (win.island && win.island.cameraInUse ? 1 : 0)
   // The compact target: a discrete size from the content, never the animating
   // width, so the hot zone only moves when content or state commits (KTD2).
   readonly property var target: Presentation.compact(win.geom, pill.wantEar,
-    { bubble: win.bubbleShown, dots: win.dotCount, media: win.mediaTop, screenWidth: win.screen ? win.screen.width : 0 })
+    { dots: win.dotCount, media: win.mediaTop, screenWidth: win.screen ? win.screen.width : 0 })
   readonly property var alertSize: Presentation.alertSize(win.geom)
   readonly property var zoneRaw: Zone.rect(win.zone, win.geom, win.target, win.zoneCardH)
   // Input only while the card is open; the closed pill's input is the bar widget's.
@@ -274,7 +272,7 @@ PanelWindow {
     interval: 700
     onTriggered: win.refreshEdge()
   }
-  // Drawn on the compact family (pill, split, alert), never on the open card, and not under fullscreen.
+  // Drawn on the compact family (pill, alert), never on the open card, and not under fullscreen.
   readonly property bool edgeVisible: win.edge.mode !== "off" && win.slot !== "card" && !win.fullscreenNow
 
   // ---- one morphing body (KTD5) ----
@@ -460,7 +458,7 @@ PanelWindow {
   mask: Region { item: hotZone }
 
   // ---- event plumbing ----
-  // A compact click on the pill or bubble showing `activity`. A notification
+  // A compact click on the pill showing `activity`. A notification
   // banner opens the Inbox page; a refused click (fullscreen) must not leave
   // the next open on Inbox.
   function clickOpening(activity) {
@@ -527,7 +525,7 @@ PanelWindow {
     s.second = win.layout.second ? win.layout.second.id : ""
     s.held = win.hold.ids
     s.presentation = { mode: win.mode, surface: win.notch ? "notch" : "theme", pillWidth: win.target.width,
-                       earWidth: win.target.earWidth, bubble: win.bubbleShown }
+                       earWidth: win.target.earWidth }
     s.alert = win.alertShown ? { kind: win.alertShown.kind, title: win.alertShown.title } : null
     return s
   }
@@ -631,24 +629,15 @@ PanelWindow {
           }
         }
 
-        // The open Now Playing card is washed with the art color, strongest at
-        // the top. Only when art colors were read, never the bare theme accent.
-        Shape {
+        // The open Now Playing card is washed with the art color (ArtWash.qml).
+        ArtWash {
           x: -outline.g.inset
-          preferredRendererType: Shape.CurveRenderer
-          opacity: win.mode === "expanded" && win.musicOpen && artTint.colors.length > 0 ? 1 : 0
-          visible: opacity > 0.01
-          Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(240) } }
-
-          ShapePath {
-            strokeWidth: -1
-            fillGradient: LinearGradient {
-              x1: 0; y1: 0; x2: 0; y2: body.height
-              GradientStop { position: 0.0; color: Qt.alpha(win.mediaTint, 0.26) }
-              GradientStop { position: 1.0; color: Qt.alpha(win.mediaTint, 0.06) }
-            }
-            PathSvg { path: outline.fillPath }
-          }
+          width: body.width
+          height: body.height
+          path: outline.fillPath
+          source: win.mediaArt
+          surface: win.bodyNotch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
+          shown: win.mode === "expanded" && win.musicOpen
         }
 
         Pill {
@@ -775,26 +764,6 @@ PanelWindow {
         // A click on the compact pill opens the card without pinning; the
         // Card handles its own clicks.
         // A click on the compact pill arrives from the bar widget (clickOpening).
-      }
-
-      // The split presentation's detached bubble (KTD6), right of the pill.
-      // It shows only while the body rests at the compact size.
-      Bubble {
-        x: (stage.width - win.target.width) / 2 + (win.target.bubble ? win.target.bubble.offset : win.target.width)
-        y: win.topInset
-        width: win.geom.compactHeight
-        height: win.geom.compactHeight
-        opacity: win.bubbleShown && win.slot === "pill" && win.contentOn ? 1 : 0
-        visible: opacity > 0.01
-        activity: win.layout.second
-        notch: win.geom.hasCutout
-        textColor: win.pillText
-        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(160) } }
-        onClicked: {
-          // Seed the held order so the card opens with this activity on top.
-          if (win.layout.second) win.hold.ids = [String(win.layout.second.id)]
-          win.clickOpening(win.layout.second)
-        }
       }
     }
   }

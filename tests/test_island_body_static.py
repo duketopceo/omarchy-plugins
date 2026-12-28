@@ -1,4 +1,4 @@
-"""Island 0.7.0 U3: static checks that the body, card and bubble use the Motion-driven morphing shape."""
+"""Island 0.7.0 U3: static checks that the body and card use the Motion-driven morphing shape."""
 import re
 from pathlib import Path
 
@@ -41,7 +41,6 @@ def test_content_slots_take_opacity_from_the_settle_gate():
 
 def test_pure_black_notch_surfaces_stay_pure_black():
     assert "Qt.rgba(0, 0, 0, 1)" in qml("IslandWindow.qml")
-    assert "Qt.rgba(0, 0, 0, 1)" in qml("Bubble.qml")
 
 
 def test_card_keeps_every_page_and_never_toggles_visible_on_the_current_page():
@@ -49,10 +48,3 @@ def test_card_keeps_every_page_and_never_toggles_visible_on_the_current_page():
     assert not re.search(r"visible:\s*card\.page\s*===", text)
     assert len(re.findall(r"opacity:\s*card\.shownPage\s*===", text)) == 11
     assert len(re.findall(r"Behavior on opacity", text)) >= 11
-
-
-def test_bubble_uses_the_shape_builder_at_circle_size():
-    text = qml("Bubble.qml")
-    assert 'import "Shape.js" as Outline' in text
-    assert "ShapePath" in text and "Outline.build(" in text
-    assert "radius: bubble.width / 2" not in text

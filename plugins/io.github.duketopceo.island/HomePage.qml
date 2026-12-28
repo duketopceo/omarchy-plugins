@@ -284,6 +284,15 @@ Item {
       height: page.blockH
       strong: true
 
+      // The album art's wash behind a media hero.
+      ArtWash {
+        anchors.fill: parent
+        radius: hero.radius
+        source: page.composed.hero.kind === "media" ? String(page.composed.hero.activity.art || "") : ""
+        surface: Qt.tint(Commons.Color.popups.background, hero.color)
+        shown: page.composed.hero.kind === "media"
+      }
+
       HoverButton {
         anchors.fill: parent
         radius: hero.radius

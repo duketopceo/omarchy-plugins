@@ -12,7 +12,7 @@ import "Icons.js" as Icons
 // activity the right ear takes the Dynamic Island look instead: a rounded
 // album-art thumbnail and equalizer bars tinted from the art, with no title
 // text (the title is on the card). The time always stays left. The second activity
-// is not drawn here: it is the window's detached bubble (KTD6). Mic and camera
+// is not drawn here: it has its own capsule (SplitPill.qml). Mic and camera
 // dots sit in a reserved slot at the right ear's inner edge, beside the camera
 // (R8). Every label is single-line and elides; `wantEar` reports the natural
 // width the ears would like so the window can size the pill to its content (KTD5).
