@@ -50,13 +50,13 @@ Its helpers are ten Python scripts, several of them polled. The camera watcher a
 ### Requirements
 
 **In the bar**
-- R1. While the card is closed, no Island surface sits outside the bar.
+- R1. While the card is closed, no Island surface sits outside the bar, except an alert, which drops from the pill and leaves by itself.
 - R2. On a screen with no notch, the pill sits at the true center of the top bar.
 - R3. On a notched screen, the pill surrounds the camera if the notch trial passes, and otherwise uses the bar's own center placement.
 
 **Fit**
 - R4. Each screen is laid out on its own from its size, scale, rotation, notch and bar position.
-- R5. The pill shrinks from full to short to icon as room runs out, grows back without flicker, and never covers another widget.
+- R5. The pill shrinks from full to short to icon as room runs out, hides only when an icon does not fit, grows back without flicker, and never covers another widget.
 - R6. Plugging in, unplugging, closing the lid and changing scale take effect without a restart.
 
 **Look**
@@ -121,10 +121,10 @@ Its helpers are ten Python scripts, several of them polled. The camera watcher a
   - Every returned number is checked for being finite and in range.
 - KTD4. **Numbers only cross into Blood.** Its text handling caused ten mismatches in an earlier project. Rust parses text and turns ids into indexes.
 - KTD5. **Per-frame springs stay in QML.** A round trip per frame would add delay. Blood returns a whole sampled curve at the start of a move, and `Motion.js` stays until PR2 shows the curve is as smooth.
-- KTD6. **Today's JavaScript is the reference.** A Blood module replaces a JS one only after matching it on generated and hand-picked inputs. Repeat rules have no JS reference, so they are checked against Python's `dateutil`.
+- KTD6. **Today's JavaScript is the reference.** A Blood module replaces a JS one only after matching it on generated and hand-picked inputs. Repeat rules have no JS reference, so they are checked against Python's `dateutil`. Room, fit and todo order are new, so their rules are written out in the tests. The curve is compared with `Motion.js` frame by frame.
 - KTD7. **The Blood compiler is pinned and its output is committed.** Blood is pre-alpha and breaks between releases. The workspace pins 0.0.25. `core.wasm` is committed with its checksum, and CI rebuilds from source and runs the same checks on the rebuilt module.
 - KTD8. **The logic package has no powers.** It declares `caps: []` and no `ffi`, so the compiler refuses unsafe memory use in it. A thin second package holds the exports.
-- KTD9. **The engine speaks one JSON object per line over stdin and stdout.** Quickshell's `Process` already supports this, and there is no socket to guard.
+- KTD9. **The engine speaks one JSON object per line over stdin and stdout.** Quickshell's `Process` already supports this, and there is no socket to guard. The permission socket stays in QML, because its hook trusts only the system's own Quickshell process.
 - KTD10. **On a notched bar, the widget keeps a small slot and draws its pill at the bar's middle.** Reading `plugins/bar/Bar.qml` found no clip at rest and full-surface input. Limits: 32 px of height, clipping during drag, and no supported way to read neighbour positions. A live trial decides (U5).
 
 ### High-Level Technical Design
@@ -196,6 +196,7 @@ Waits on: nothing. Its base is the 0.7.0 branch.
 - **Requirements:** R16; KTD6, KTD7.
 - **Dependencies:** U1, U2.
 - **Files:** `tests/test_island_engine.py`, `.github/workflows/ci.yml`.
+- **Approach:** A separate CI job on both processor types installs a pinned, checksummed Blood, checks the Rust host, and fails instead of skipping when a tool is missing.
 - **Test scenarios:**
   - Thousands of generated and hand-picked cases per function match the JS modules exactly, or within 1e-9 for springs.
   - Repeats match `dateutil` across intervals, weekday sets, counts and end dates.
@@ -207,7 +208,7 @@ Waits on: nothing. Its base is the 0.7.0 branch.
 - **Requirements:** R1, R3, R5, R7, R8.
 - **Dependencies:** none.
 - **Files:** `plugins/io.github.duketopceo.island/DESIGN.md`.
-- **Approach:** Pill in the bar with and without a notch, its shrink steps, the second bubble, and the card pages Home, Music, Agents, Reminders and Todo, Shelf, System. The 0.7.0 contract above it stays as it is.
+- **Approach:** Pill in the bar with and without a notch, its shrink steps, the second bubble, and the card pages Home, Music, Agents, Reminders and Todo, Shelf, System. The 0.7.0 contract above it stays as it is. The alert, permission card, Inbox, Shots, Messages, Dayflow and Settings keep their 0.7.0 layouts in the new frame.
 - **Test scenarios:** `tests/test_island_design_contract.py` still passes.
 - **Verification:** The owner approves or redirects.
 
@@ -225,11 +226,25 @@ Waits on: PR1 (needed before start, because its layout comes from the engine), t
 ### U6. Bar widget and per-screen fit
 - **Goal:** The pill lives in the bar and the card opens from it.
 - **Requirements:** R1 to R6, R14.
-- **Dependencies:** U2, U5.
+- **Dependencies:** U2, U5, U12.
 - **Files:** `plugins/io.github.duketopceo.island/BarPill.qml`, `Island.qml`, `IslandWindow.qml`, `manifest.json`, `tests/test_island_qml_runtime.py`.
 - **Approach:** No reviewed project measures free room or handles a notch, so both are new work. Long titles are capped by the fit result.
-- **Test scenarios:** Existing settings and IPC keep working. The engine missing or crashing still shows the time. Two screens get different layouts. The card asks the bar to close other popups.
+- **Approach notes:**
+  - The clock is handled as in 0.7.0: the pill shows the time, and the desktop's owner hides the stock clock.
+  - When neighbours cannot be measured, the pill stays at the icon step.
+  - Settings stay in the plugin's own entry. If the widget is not placed in the bar, the 0.7.0 window pill stays, so an upgrade never loses Island.
+  - The second activity's bubble and the key binding that opens the card are part of this unit.
+- **Test scenarios:** An upgrade from a 0.7.0 `shell.json` keeps every setting and still shows a pill. Unplugging a screen, closing the lid and changing scale each re-lay the pill. The key binding opens the card on the focused screen and Escape closes it. Existing settings and IPC keep working. The engine missing or crashing still shows the time. Two screens get different layouts. The card asks the bar to close other popups.
 - **Verification:** The Success Criteria screen list.
+
+### U12. Ship the engine
+- **Goal:** Users get a ready-built engine with the plugin.
+- **Requirements:** R18.
+- **Dependencies:** U2.
+- **Files:** `.github/workflows/`, `plugins/io.github.duketopceo.island/bin/`, `scripts/check-release-readiness.py`.
+- **Approach:** CI builds one static program per processor type, with the Blood module inside it. Both go in the plugin's folder with checksums, because installing a plugin only copies that folder. QML picks one by processor type.
+- **Test scenarios:** The release check fails when a program is missing or does not match its source commit. The plugin starts on a machine with no Rust or Blood.
+- **Verification:** A clean install on each processor type.
 
 ### U7. Restyled card
 - **Goal:** The card matches the approved mockups.
@@ -280,7 +295,7 @@ Waits on: PR3 (merge order). It is separate because the permission path must run
 - **Dependencies:** U6.
 - **Files:** `engine/host/src/`, `plugins/io.github.duketopceo.island/bin/`.
 - **Approach:** The camera watcher goes first and permission prompts go last. Each helper's existing tests run against its replacement.
-- **Test scenarios:** Existing helper tests pass unchanged. Peer checks on the permission socket are kept.
+- **Test scenarios:** The cases in the existing helper tests run against each replacement's command line. The permission server stays in QML with its peer check, and only the hook's client side is ported.
 - **Verification:** Idle CPU is measured before and after.
 
 ### U11. Codex and OpenCode sessions, lyrics
