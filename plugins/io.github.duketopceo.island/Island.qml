@@ -396,9 +396,11 @@ Item {
     for (var i = 0; i < rows.length; i++)
       inbox.push({ app: rows[i].appName, summary: rows[i].title, body: rows[i].body })
     var agenda = []
-    var ev = root.settings.calendar === true ? Calendar.agenda(calendar.events, root.now.getTime(), 10) : []
+    // Today's events only: the calendar source holds the next 24 hours.
+    var at = root.now.getTime()
+    var ev = root.settings.calendar === true ? Calendar.agenda(Digest.today(calendar.events, at), at, 10) : []
     for (var j = 0; j < ev.length; j++)
-      agenda.push({ title: ev[j].title, time: Qt.formatTime(new Date(ev[j].start), Qt.locale().timeFormat(Locale.ShortFormat)) })
+      agenda.push({ title: ev[j].title, time: ev[j].time })
     digestProc.payload = JSON.stringify({ inbox: inbox, agenda: agenda, settings: root.digestConfig })
     digestProc.running = true
   }
@@ -444,21 +446,22 @@ Item {
     var argv = Clipboard.copyArgv(root.helperDir + "/island-clipboard", row)
     if (argv.length === 0) return
     if (copyProc.running) return
-    copyProc.index = Number(row.index)
+    copyProc.fp = String(row.fp)
     copyProc.command = ["/usr/bin/python3"].concat(argv)
     copyProc.running = true
   }
-  // The last copy-back's outcome, for Home's row label: { index, ok, at }.
-  property var clipCopy: ({ index: -1, ok: false, at: 0 })
+  // The last copy-back's outcome, for Home's row label: { fp, ok, stale, at }.
+  // Rows are matched by fingerprint; an index can name another clip later.
+  property var clipCopy: ({ fp: "", ok: false, stale: false, at: 0 })
   Process {
     id: copyProc
-    property int index: -1
+    property string fp: ""
     stderr: StdioCollector {}
     stdout: StdioCollector {
       onStreamFinished: {
         var reply = null
         try { reply = JSON.parse(String(text)) } catch (e) { reply = null }
-        root.clipCopy = { index: copyProc.index, ok: !!reply && reply.ok === true, at: Date.now() }
+        root.clipCopy = { fp: copyProc.fp, ok: !!reply && reply.ok === true, stale: !!reply && reply.stale === true, at: Date.now() }
         clipRefresh.restart()
       }
     }

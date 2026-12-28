@@ -19,6 +19,21 @@ function due(lastMs, schedule, everyHours, nowMs) {
   return Number(nowMs) - Number(lastMs || 0) >= h * HOUR_MS
 }
 
+// The events that fall on nowMs's local day; one running over from yesterday
+// counts, one starting tomorrow does not.
+function today(events, nowMs) {
+  if (!events || !events.length) return []
+  var d = new Date(Number(nowMs))
+  var from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  var to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+  var out = []
+  for (var i = 0; i < events.length; i++) {
+    var e = events[i]
+    if (e && e.start < to && e.end > from) out.push(e)
+  }
+  return out
+}
+
 // The page state from the helper's last reply and whether a run is going.
 var REASONS = { cap: "cap", key: "key", empty: "empty", failed: "failed" }
 function state(reply, generating) {
@@ -64,4 +79,4 @@ function config(shellJson, id) {
   }
 }
 
-if (typeof module !== "undefined") module.exports = { scheduleHours: scheduleHours, due: due, state: state, message: message, config: config, HOUR_MS: HOUR_MS }
+if (typeof module !== "undefined") module.exports = { scheduleHours: scheduleHours, due: due, state: state, message: message, config: config, today: today, HOUR_MS: HOUR_MS }

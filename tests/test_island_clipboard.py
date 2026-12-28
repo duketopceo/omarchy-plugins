@@ -19,7 +19,21 @@ def fake(*parts):
     return "".join(parts)
 
 
-def fake_home(tmp_path, entries, activate_exit=0):
+def fake_copyq(tmp_path, entries):
+    """A stand-in copyq for the helper's hidden-format read: it answers the
+    indices of the wanted rows that are still there and not marked hidden."""
+    there = [[e["index"], e["fp"]] for e in entries if e.get("tab") == "&clipboard" and not e.get("hidden")]
+    path = tmp_path / "copyq"
+    path.write_text(textwrap.dedent(f"""\
+        #!/usr/bin/env python3
+        import json, re, sys
+        want = json.loads(re.search(r"var want = (.*);", sys.argv[-1]).group(1))
+        print(json.dumps([n for n, fp in want if [n, fp] in {there!r}]))
+    """))
+    path.chmod(0o755)
+
+
+def fake_home(tmp_path, entries, activate_exit=0, pins=0):
     """A HOME with a stand-in lukedaduke.copyq plugin whose helpers record their argv."""
     bindir = tmp_path / ".config/omarchy/plugins/lukedaduke.copyq/bin"
     bindir.mkdir(parents=True)
@@ -28,7 +42,13 @@ def fake_home(tmp_path, entries, activate_exit=0):
         #!/usr/bin/env python3
         import json, sys
         open({str(log)!r}, "a").write("list " + " ".join(sys.argv[1:]) + "\\n")
-        print(json.dumps({{"ok": True, "entries": json.loads({json.dumps(json.dumps(entries))})}}))
+        entries = json.loads({json.dumps(json.dumps(entries))})
+        if {pins}:
+            # Like the real helper: pins use the limit first, history keeps at least one row.
+            limit = int(sys.argv[1])
+            pinned = [e for e in entries if e.get("pinned")][:limit]
+            entries = pinned + [e for e in entries if not e.get("pinned")][:max(1, limit - len(pinned))]
+        print(json.dumps({{"ok": True, "pinCount": {pins}, "entries": entries}}))
     """))
     (bindir / "copyq-activate.sh").write_text(textwrap.dedent(f"""\
         #!/bin/bash
@@ -37,11 +57,12 @@ def fake_home(tmp_path, entries, activate_exit=0):
     """))
     for f in bindir.iterdir():
         f.chmod(0o755)
+    fake_copyq(tmp_path, entries)
     return log
 
 
 def run(tmp_path, *args):
-    env = dict(os.environ, HOME=str(tmp_path))
+    env = dict(os.environ, HOME=str(tmp_path), COPYQ_BIN=str(tmp_path / "copyq"))
     r = subprocess.run([str(HELPER), *args], check=False, capture_output=True, text=True, timeout=20, env=env)
     return r.returncode, json.loads(r.stdout)
 
@@ -68,10 +89,63 @@ def test_secret_moved_to_the_hot_vault_never_reaches_the_section(tmp_path):
     assert [r["text"] for r in out["rows"]] == ["one", "two", "three"]
 
 
-def test_hidden_mime_row_is_dropped_and_the_next_fills_in(tmp_path):
-    fake_home(tmp_path, [text(0, "a"), text(1, "pw", mime="application/x-copyq-hidden"), text(2, "b"), text(3, "c")])
+def test_hidden_row_is_dropped_and_the_next_fills_in(tmp_path):
+    # copyq-list.py reports a hidden clip as plain text; only CopyQ knows it is hidden.
+    fake_home(tmp_path, [text(0, "a"), text(1, "pw", hidden=True), text(2, "b"), text(3, "c")])
     _, out = run(tmp_path, "list")
     assert [r["text"] for r in out["rows"]] == ["a", "b", "c"]
+
+
+def test_nothing_is_listed_when_hidden_cannot_be_checked(tmp_path):
+    fake_home(tmp_path, [text(0, "a")])
+    (tmp_path / "copyq").write_text("#!/bin/sh\nexit 1\n")
+    _, out = run(tmp_path, "list")
+    assert out == {"ok": False, "rows": []}
+
+
+def test_pins_do_not_use_up_the_history_budget(tmp_path):
+    pinned = [text(i, f"pin {i}", tab="Pins", pinned=True) for i in range(10)]
+    log = fake_home(tmp_path, pinned + [text(0, "one"), text(1, "two"), text(2, "three")], pins=10)
+    _, out = run(tmp_path, "list")
+    assert [r["text"] for r in out["rows"]] == ["one", "two", "three"]
+    assert log.read_text().splitlines() == ["list 10", "list 20"]
+
+
+FAKE_COPYQ_JS = """
+const items = ITEMS;
+let cur = "";
+const args = process.argv.slice(2);
+if (args[0] !== "eval") process.exit(1);
+const tab = n => { cur = n };
+const list = () => items[cur] || [];
+const count = () => list().length;
+const read = (a, b) => a === "?" ? list()[b].formats.join("\\n") + "\\n" : list()[a].text;
+const str = String;
+const print = s => process.stdout.write(s);
+eval(args[args.length - 1]);
+"""
+
+
+def test_real_producer_contract_drops_a_hidden_clip(tmp_path):
+    """The owner's real copyq-list.py, with a fake CopyQ that runs both eval scripts."""
+    if NODE is None:
+        pytest.skip("node not installed")
+    pytest.importorskip("cryptography")   # copyq-list.py imports it
+    plain = ["text/plain"]
+    items = {"&clipboard": [
+        {"text": "first", "formats": plain},
+        {"text": "do not show", "formats": plain + ["application/x-copyq-hidden"]},
+        {"text": "second", "formats": plain},
+    ]}
+    bindir = tmp_path / ".config/omarchy/plugins/lukedaduke.copyq/bin"
+    shutil.copytree(PLUGIN.parent / "lukedaduke.copyq/bin", bindir, ignore=shutil.ignore_patterns("__pycache__"))
+    copyq = tmp_path / "copyq"
+    copyq.write_text(f"#!{NODE}\n" + FAKE_COPYQ_JS.replace("ITEMS", json.dumps(items)))
+    copyq.chmod(0o755)
+    env = dict(os.environ, HOME=str(tmp_path), COPYQ_BIN=str(copyq),
+               XDG_CONFIG_HOME=str(tmp_path / "config"), XDG_RUNTIME_DIR=str(tmp_path))
+    r = subprocess.run([str(HELPER), "list"], check=True, capture_output=True, text=True, timeout=20, env=env)
+    assert [row["text"] for row in json.loads(r.stdout)["rows"]] == ["first", "second"]
 
 
 def test_image_row_is_skipped(tmp_path):
@@ -143,6 +217,7 @@ def test_home_commits_the_clipboard_section_with_the_card_height():
     assert "page.clipRows = page.island && page.island.clipboardRows" in src
     assert "page.clipHeight(page.clipRows)" in src
     assert "visible: page.clipRows.length > 0" in src
+    assert "page.clipCap = page.clipRows.length" in src
 
 
 def test_clipboard_setting_defaults_on_and_is_listed():
@@ -189,5 +264,18 @@ def test_copied_label_follows_the_helpers_answer():
     assert "ok: !!reply && reply.ok === true" in island
     assert "Quickshell.execDetached([\"/usr/bin/python3\"].concat(argv))" not in island
     home = _code("HomePage.qml")
-    assert '"Changed, not copied"' in home
-    assert "if (rows.length === page.clipRows.length) page.clipRows = rows" in home
+    assert 'c.ok === true ? "Copied" : (c.stale === true ? "Changed, not copied" : "Couldn\'t copy")' in home
+
+
+def test_copy_feedback_follows_the_clip_not_the_index():
+    island, home = _code("Island.qml"), _code("HomePage.qml")
+    assert "fp: copyProc.fp" in island
+    assert "stale: !!reply && reply.stale === true" in island
+    assert "page.copiedFp === modelData.fp" in home
+    assert "copiedIndex" not in home
+
+
+def test_removed_clips_leave_the_open_card():
+    # Fewer rows (or none) replace the committed ones; only growth waits.
+    home = _code("HomePage.qml")
+    assert "page.clipRows = rows.slice(0, page.clipCap)" in home

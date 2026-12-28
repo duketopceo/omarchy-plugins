@@ -2,6 +2,7 @@ import QtQuick 6.11
 import qs.Commons as Commons
 import "Activity.js" as Activity
 import "Dnd.js" as Dnd
+import "Edge.js" as Edge
 import "Glyphs.js" as Glyphs
 import "Home.js" as Home
 import "Motion.js" as Motion
@@ -105,33 +106,37 @@ Item {
   // so a band appearing while the card is open waits for the next commit
   // instead of pushing the quick-action row out of the card.
   property bool bandCommitted: false
-  // The Clipboard section (0.8.0 U5) is committed the same way: rows read
-  // at the last commit, so new clips wait for the next open or page change.
+  // The Clipboard section (0.8.0 U5) is committed the same way: the number of
+  // rows is fixed at the last commit, so extra clips wait for the next open or
+  // page change. Updates within that room, removals included, apply at once.
   property var clipRows: []
+  property int clipCap: 0
   readonly property int clipRowH: Commons.Style.space(28)
   function clipHeight(rows) { return rows.length > 0 ? page.gap + page.rowH + rows.length * page.clipRowH : 0 }
   function heightFor(n) {
     page.bandCommitted = page.composed.tiles.length > 0
     page.clipRows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
+    page.clipCap = page.clipRows.length
     var tiles = page.bandCommitted ? page.gap + page.blockH : 0
     return header.implicitHeight + page.gap + page.blockH + tiles + page.clipHeight(page.clipRows)
       + n * (page.rowH + page.gap) + page.gap + page.rowH
   }
-  // The row whose copy-back just answered, and whether it copied.
-  property int copiedIndex: -1
-  property bool copiedOk: false
-  Timer { id: copiedReset; interval: 1200; onTriggered: page.copiedIndex = -1 }
+  // The clip whose copy-back just answered, and the line its row shows.
+  property string copiedFp: ""
+  property string copiedText: ""
+  Timer { id: copiedReset; interval: 1200; onTriggered: page.copiedFp = "" }
   Connections {
     target: page.island
-    // Fresh rows with the same count fit the committed height: adopt them, so
-    // indices and fingerprints never go stale after a copy or while open.
+    // Adopt fresh rows up to the committed room, so removed clips leave at once
+    // and indices and fingerprints never go stale after a copy or while open.
     function onClipboardRowsChanged() {
       var rows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
-      if (rows.length === page.clipRows.length) page.clipRows = rows
+      page.clipRows = rows.slice(0, page.clipCap)
     }
     function onClipCopyChanged() {
-      page.copiedIndex = page.island.clipCopy.index
-      page.copiedOk = page.island.clipCopy.ok === true
+      var c = page.island.clipCopy
+      page.copiedFp = c.fp
+      page.copiedText = c.ok === true ? "Copied" : (c.stale === true ? "Changed, not copied" : "Couldn't copy")
       copiedReset.restart()
     }
   }
@@ -316,6 +321,7 @@ Item {
         source: page.composed.hero.kind === "media" ? String(page.composed.hero.activity.art || "") : ""
         surface: Qt.tint(Commons.Color.popups.background, hero.color)
         shown: page.composed.hero.kind === "media"
+        surfaceAlpha: Edge.surfaceAlpha(page.island && page.island.settings ? page.island.settings.glass === true : false, false)
       }
 
       HoverButton {
@@ -516,8 +522,8 @@ Item {
             anchors.right: parent.right
             anchors.rightMargin: clipSection.inset
             anchors.verticalCenter: parent.verticalCenter
-            muted: page.copiedIndex !== modelData.index
-            text: page.copiedIndex === modelData.index ? (page.copiedOk ? "Copied" : "Changed, not copied") : modelData.label
+            muted: page.copiedFp !== modelData.fp
+            text: page.copiedFp === modelData.fp ? page.copiedText : modelData.label
           }
         }
       }

@@ -22,7 +22,10 @@ Item {
   readonly property bool showText: page.last !== null && page.st !== "generating"
 
   function count() { return 0 }
-  function heightFor(n) { return page.rowH + page.gap + Tokens.tileHeight(4) }
+  // The status line under the plate (a failed run keeps the previous text). Its
+  // room is always committed: a run can fail while the card is already open.
+  readonly property int statusH: Math.ceil(Commons.Style.font.bodySmall * 1.9)
+  function heightFor(n) { return page.rowH + page.gap + Tokens.tileHeight(4) + page.gap + page.statusH }
 
   Column {
     anchors.fill: parent
@@ -72,6 +75,7 @@ Item {
     Txt {
       kind: "caption"
       width: parent.width
+      height: page.statusH
       visible: page.showText && page.st !== "ready"
       text: Digest.message(page.st)
     }
