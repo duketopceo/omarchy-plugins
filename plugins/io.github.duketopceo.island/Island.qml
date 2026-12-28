@@ -20,9 +20,11 @@ import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
 
-// The Island's root: loads settings and the capability probe, creates one
-// IslandWindow per screen, watches fullscreen state, and owns the single
-// "island" IPC target. The shell's summon contract (open/close/toggle/opened)
+// The Island's service (the plugin's `service` entry point): loads settings and
+// the capability probe, creates one IslandWindow (card and alerts) per screen,
+// watches fullscreen state, and owns the single "island" IPC target. The pill is
+// drawn by IslandBar.qml, the plugin's bar widget, which reads this service
+// through the shell's own-service lookup. The shell's summon contract (open/close/toggle/opened)
 // goes through the same paths as IPC.
 Item {
   id: root
@@ -736,6 +738,32 @@ Item {
     }
     if (pages.join(",") !== root.openPages.join(",")) root.openPages = pages
     root.opened = any
+  }
+
+  // ---- bar widgets (KTD2) ----
+  // Each bar surface's IslandBar registers itself here by screen name. A window
+  // draws the card and alerts only for a screen with a registered widget; the
+  // pill itself is drawn by the widget in the bar's center section.
+  property var barItems: ({})
+  function registerBar(name, item) {
+    var key = String(name || "")
+    if (key === "" || !item) return
+    var next = Object.assign({}, root.barItems)
+    next[key] = item
+    root.barItems = next
+  }
+  function unregisterBar(name, item) {
+    var key = String(name || "")
+    if (root.barItems[key] !== item) return
+    var next = Object.assign({}, root.barItems)
+    delete next[key]
+    root.barItems = next
+  }
+  function barFor(name) { return root.barItems[String(name || "")] || null }
+  // The first screen with a bar widget, for IPC opens when none is targeted.
+  function anyBarScreen() {
+    var keys = Object.keys(root.barItems)
+    return keys.length > 0 ? keys[0] : ""
   }
 
   function windowFor(name) {

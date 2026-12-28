@@ -42,6 +42,8 @@ PanelWindow {
   screen: modelData
   color: "transparent"
   anchors.top: true
+  anchors.left: true
+  margins.left: win.leftMargin
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.namespace: "omarchy-island"
   WlrLayershell.layer: win.windowLayer
@@ -60,6 +62,39 @@ PanelWindow {
   // the open timer (Intent.js). Hot-zone coordinates shift when the zone
   // commits, so the samples start over then, and on leave.
   property var motion: []
+
+  // ---- bar host (0.8.0 KTD2-KTD4) ----
+  // The pill lives in the bar: IslandBar.qml on this screen draws it and
+  // forwards hover and clicks here. This window draws only the card and
+  // alerts, and takes pointer input only while the card is open. Without a
+  // widget on this screen nothing shows except an IPC-summoned card (R5).
+  readonly property var barItem: win.island && win.screen ? win.island.barFor(win.screen.name) : null
+  property bool barHovered: false
+  property bool anyHover: false
+  function syncHover() {
+    var h = hoverHandler.hovered || win.barHovered
+    if (h === win.anyHover) return
+    win.anyHover = h
+    if (!h) win.motion = []
+    win.send(h ? "enter" : "leave")
+  }
+  function barHover(hovered) {
+    win.barHovered = hovered === true
+    win.syncHover()
+  }
+  // The card's horizontal center, in screen-local pixels: under the widget,
+  // else the screen center. Read when the card or an alert is about to show,
+  // so it never follows a pointer move.
+  property real anchorX: win.screen ? win.screen.width / 2 : 0
+  function refreshAnchor() {
+    var cx = win.screen ? win.screen.width / 2 : 0
+    if (win.barItem && typeof win.barItem.mapToItem === "function") {
+      var pt = win.barItem.mapToItem(null, win.barItem.width / 2, 0)
+      if (pt && isFinite(pt.x)) cx = pt.x
+    }
+    win.anchorX = cx
+  }
+  readonly property int leftMargin: Geom.anchorLeft(win.anchorX, win.winSize.width, win.screen ? win.screen.width : win.winSize.width)
   onZoneChanged: win.motion = []
   onCardShownChanged: {
     if (!win.cardShown) { win.hold.ids = []; win.page = "home"; win.pageWait = false }
@@ -145,10 +180,12 @@ PanelWindow {
   property int alertBlockedId: 0
   function refreshAlert() {
     if (!win.island) return
-    var blocked = !Presentation.showAlert({ cardShown: win.cardShown, fullscreen: win.fullscreenNow, state: win.model.state })
+    var blocked = win.barItem === null
+      || !Presentation.showAlert({ cardShown: win.cardShown, fullscreen: win.fullscreenNow, state: win.model.state })
     var g = Alert.gate(win.island.alertModel, win.alertBlockedId, blocked, Date.now())
     win.alertBlockedId = g.blockedId
     var a = g.show ? Alert.current(win.island.alertModel, Date.now()) : null
+    if (a && !win.alertShown) win.refreshAnchor()
     if (a !== win.alertShown) win.alertShown = a
     if (a) { alertEnd.interval = Math.max(1, a.until - Date.now() + 20); alertEnd.restart() }
   }
@@ -175,7 +212,8 @@ PanelWindow {
     { bubble: win.bubbleShown, dots: win.dotCount, media: win.mediaTop, screenWidth: win.screen ? win.screen.width : 0 })
   readonly property var alertSize: Presentation.alertSize(win.geom)
   readonly property var zoneRaw: Zone.rect(win.zone, win.geom, win.target, win.zoneCardH)
-  readonly property var zoneRect: win.shifted(win.zoneRaw)
+  // Input only while the card is open; the closed pill's input is the bar widget's.
+  readonly property var zoneRect: win.zone === "card" ? win.shifted(win.zoneRaw) : ({ x: 0, y: 0, width: 0, height: 0 })
 
   // ---- media on top: album art tint (R13) ----
   readonly property bool mediaTop: win.layout.top !== null && win.layout.top.id === "media"
@@ -433,6 +471,7 @@ PanelWindow {
   }
 
   function send(event) {
+    if (!win.cardShown) win.refreshAnchor()
     var r = Hover.step(win.model, event, win.island ? win.island.settings : null)
     win.model = r.model
     if (r.timer > 0) {
@@ -449,7 +488,7 @@ PanelWindow {
     id: hoverTimer
     interval: 1000 // always overwritten by send() before it starts
     repeat: false
-    onTriggered: win.send({ type: "timer", hovered: hoverHandler.hovered,
+    onTriggered: win.send({ type: "timer", hovered: win.anyHover,
                             moving: Intent.moving(win.motion, Date.now()) })
   }
 
@@ -513,10 +552,7 @@ PanelWindow {
 
     HoverHandler {
       id: hoverHandler
-      onHoveredChanged: {
-        if (!hovered) win.motion = []
-        win.send(hovered ? "enter" : "leave")
-      }
+      onHoveredChanged: win.syncHover()
       // Motion samples only while arming: that is the one state whose timer
       // reads them, so an open card costs nothing per pointer move.
       onPointChanged: if (hovered && win.model.state === "arming")
@@ -557,6 +593,9 @@ PanelWindow {
         y: win.topInset
         width: win.bodyW
         height: win.bodyH
+        // The resting pill is the bar widget's; the body shows only while it
+        // grows into, or rests as, the card or an alert.
+        visible: win.slot !== "pill" || win.unsettled
         readonly property real cornerR: Tokens.radius(body.height)
 
         // Reads the track art's colors; hidden under the background below.
@@ -618,8 +657,9 @@ PanelWindow {
           y: 0
           width: win.target.width
           height: win.target.height
-          opacity: win.pillOn ? 1 : 0
-          visible: opacity > 0.01
+          // Measured for the compact target only; the bar widget draws the pill.
+          opacity: 0
+          visible: false
           now: win.island ? win.island.now : new Date()
           earWidth: win.target.earWidth
           textWidth: win.target.textWidth
@@ -634,7 +674,6 @@ PanelWindow {
           weather: win.island ? win.island.pillWeather : ""
           micInUse: win.island ? win.island.micInUse : false
           cameraInUse: win.island ? win.island.cameraInUse : false
-          Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(win.pillOn ? 120 : 90) } }
         }
 
         AlertView {
@@ -735,10 +774,7 @@ PanelWindow {
 
         // A click on the compact pill opens the card without pinning; the
         // Card handles its own clicks.
-        TapHandler {
-          enabled: !win.cardShown
-          onTapped: win.clickOpening(win.layout.top)
-        }
+        // A click on the compact pill arrives from the bar widget (clickOpening).
       }
 
       // The split presentation's detached bubble (KTD6), right of the pill.
