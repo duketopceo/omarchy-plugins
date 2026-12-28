@@ -16,8 +16,6 @@ const MAX_LINE: u64 = 256 * 1024;
 
 #[derive(Deserialize)]
 struct Request {
-    #[serde(default)]
-    id: Value,
     method: String,
     #[serde(default)]
     params: Value,
@@ -28,13 +26,18 @@ fn failure(id: Value, code: &str, message: &str) -> Value {
 }
 
 fn reply(core: &mut Core, line: &[u8]) -> Value {
-    let request: Request = match serde_json::from_slice(line) {
-        Ok(request) => request,
+    let mut line: Value = match serde_json::from_slice(line) {
+        Ok(line) => line,
         Err(e) => return failure(Value::Null, "bad_request", &e.to_string()),
     };
+    let id = line.get_mut("id").map(Value::take).unwrap_or_default();
+    let request: Request = match serde_json::from_value(line) {
+        Ok(request) => request,
+        Err(e) => return failure(id, "bad_request", &e.to_string()),
+    };
     match api::answer(core, &request.method, request.params) {
-        Ok(result) => json!({ "id": request.id, "result": result }),
-        Err(e) => failure(request.id, e.code(), &e.message()),
+        Ok(result) => json!({ "id": id, "result": result }),
+        Err(e) => failure(id, e.code(), &e.message()),
     }
 }
 
@@ -135,6 +138,34 @@ mod tests {
             assert_eq!(replies.len(), 2, "{code}");
             assert_eq!(replies[0]["error"]["code"], code);
             assert_eq!(replies[1], json!({ "id": 9, "result": { "room": 100.0 } }));
+        }
+    }
+
+    #[test]
+    fn an_error_keeps_the_id_it_can_read() {
+        for line in [r#"{"id":7,"method":5}"#, r#"{"id":7,"params":{}}"#] {
+            let reply = &talk(line.as_bytes())[0];
+            assert_eq!(
+                (&reply["id"], &reply["error"]["code"]),
+                (&json!(7), &json!("bad_request"))
+            );
+        }
+        assert_eq!(talk(b"[1]")[0]["error"]["code"], "bad_request");
+    }
+
+    #[test]
+    fn requests_that_make_no_sense_are_refused() {
+        let cases = [
+            r#"{"method":"repeat","params":{"every":"day","weekdays":[0],"first":1,"from":1,"limit":5}}"#,
+            r#"{"method":"timer","params":{"op":"add","ms":-1,"now":0,"model":{"state":"idle","endsAt":0,"remainingMs":0,"totalMs":0,"doneUntil":0}}}"#,
+            r#"{"method":"curve","params":{"x":0,"v":0,"target":700,"dt":0.001,"duration":10,"bounce":0}}"#,
+        ];
+        for line in cases {
+            assert_eq!(
+                talk(line.as_bytes())[0]["error"]["code"],
+                "bad_params",
+                "{line}"
+            );
         }
     }
 

@@ -9,6 +9,7 @@ use wasmi::{Config, Engine, Instance, Linker, Module, Store, StoreLimits, StoreL
 
 const FUEL_PER_CALL: u64 = 20_000_000;
 const MAX_MEMORY: usize = 16 * 1024 * 1024;
+const MAX_TABLE: usize = 1024;
 const ALIGN: i32 = 16;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +78,8 @@ impl Core {
             .memory_size(MAX_MEMORY)
             .instances(1)
             .memories(1)
+            .tables(1)
+            .table_elements(MAX_TABLE)
             .trap_on_grow_failure(true)
             .build();
         let mut store = Store::new(&self.engine, limits);
@@ -89,6 +92,11 @@ impl Core {
             init.call(&mut store, ()).map_err(unusable)?;
         }
         Ok(Live { store, instance })
+    }
+
+    /// Throws the instance away; the next call starts a fresh one.
+    pub fn discard(&mut self) {
+        self.live = None;
     }
 
     /// Calls `name` with `input` and returns the numbers it wrote, at most
@@ -232,6 +240,12 @@ mod tests {
     #[test]
     fn a_memory_grab_is_stopped() {
         faults_then_recovers("(memory.grow (i32.const 4096))");
+    }
+
+    #[test]
+    fn a_huge_table_is_refused() {
+        let wasm = wat::parse_str("(module (table 200000000 funcref))").unwrap();
+        assert!(matches!(Core::new(&wasm), Err(CoreError::Unusable(_))));
     }
 
     #[test]

@@ -87,6 +87,14 @@ fn bit(b: bool) -> f64 {
 }
 
 pub fn answer(core: &mut Core, method: &str, value: Value) -> Answer {
+    let result = dispatch(core, method, value);
+    if matches!(result, Err(ApiError::Core(CoreError::Fault(_)))) {
+        core.discard();
+    }
+    result
+}
+
+fn dispatch(core: &mut Core, method: &str, value: Value) -> Answer {
     match method {
         "geom" => geom(core, params(value)?),
         "pill" => pill(core, params(value)?),
@@ -449,9 +457,13 @@ struct TimerCall {
 }
 
 fn timer(core: &mut Core, p: TimerCall) -> Answer {
+    if p.ms < 0.0 {
+        return Err(ApiError::BadParams("ms must not be negative".into()));
+    }
     let mut input = vec![f64::from(p.op as u8), p.ms, p.now];
     input.extend(p.model.numbers());
     let [state, ends, left, total, done_until] = exact(core, "island_timer", &input)?;
+    within(&[ends, left, total, done_until], 0.0..=f64::MAX)?;
     Ok(json!({
         "state": timer_state(state)?, "endsAt": ends, "remainingMs": left,
         "totalMs": total, "doneUntil": done_until,
@@ -553,6 +565,9 @@ fn repeat(core: &mut Core, p: Repeat) -> Answer {
     if p.count.is_some_and(|n| n < 1.0) {
         return Err(ApiError::BadParams("count must be at least 1".into()));
     }
+    if !p.weekdays.is_empty() && !matches!(p.every, Every::Week) {
+        return Err(ApiError::BadParams("weekdays need a weekly repeat".into()));
+    }
     let mut mask = 0u8;
     for &day in &p.weekdays {
         if day > 6 {
@@ -579,4 +594,28 @@ fn repeat(core: &mut Core, p: Repeat) -> Answer {
         return Err(wrong("days out of order"));
     }
     Ok(json!({ "days": out }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_that_fails_its_check_gets_a_fresh_instance() {
+        let text = r#"(module
+          (memory (export "memory") 1)
+          (global $calls (mut f64) (f64.const 0))
+          (func (export "blood_alloc") (param i32 i32) (result i32) (i32.const 1024))
+          (func (export "blood_free") (param i32 i32))
+          (func (export "island_room") (param i32 i32 i32 i32) (result i32)
+            (global.set $calls (f64.sub (global.get $calls) (f64.const 1)))
+            (f64.store (local.get 2) (global.get $calls)) (i32.const 1)))"#;
+        let mut core = Core::new(&wat::parse_str(text).unwrap()).unwrap();
+        let ask = json!({ "center": 1, "left": 0, "right": 2, "gap": 0 });
+        assert_eq!(
+            answer(&mut core, "room", ask).unwrap_err().code(),
+            "core_fault"
+        );
+        assert_eq!(core.call("island_room", &[], 1), Ok(vec![-1.0]));
+    }
 }

@@ -121,7 +121,7 @@ pub fn rank(input: [f64], mut out: [f64]) -> i32 {
 /// in: n of (done, has due, due, added)
 /// out: the order, as indexes
 pub fn todo_order(input: [f64], mut out: [f64]) -> i32 {
-    if input.len() % 4 != 0 || input.len() > 4 * 300 { return BAD_SHAPE }
+    if input.len() % 4 != 0 || input.len() > 4 * 2000 { return BAD_SHAPE }
     let n = input.len() / 4
     if out.len() < n { return BAD_SHAPE }
     if !all_finite(input) { return BAD_VALUE }

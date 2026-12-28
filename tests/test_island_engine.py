@@ -224,6 +224,7 @@ def test_todo_order(engine):
         }
         for _ in range(500)
     ]
+    cases.append({"tasks": [{"done": i % 3 == 0, "due": i * 7 % 50, "added": i} for i in range(2000)]})
     want = [{"order": sorted(range(len(c["tasks"])), key=lambda i: key(c["tasks"][i]))} for c in cases]
     assert differences(cases, ask(engine, "todoOrder", cases), want) == []
 
@@ -247,7 +248,7 @@ def test_timer_moves_match_the_javascript(engine):
     cases = [
         {
             "op": r.choice(ops),
-            "ms": r.choice([0, -5, 1, 60_000]),
+            "ms": r.choice([0, 1, 60_000]),
             "now": r.choice([999, 1000, 1001]),
             "model": timer_model(r),
         }

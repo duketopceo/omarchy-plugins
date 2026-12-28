@@ -52,13 +52,12 @@ pub fn spring(input: [f64], mut out: [f64]) -> i32 {
 
 /// A whole move, one position per frame, ending exactly on the target.
 /// in: x, v, target, frame seconds, duration, bounce
-/// out: positions; as many as fit, the last one the target
+/// out: positions, the last one the target; refused if it does not settle in the frames there are
 pub fn curve(input: [f64], mut out: [f64]) -> i32 {
     if input.len() != 6 || out.len() < 1 { return BAD_SHAPE }
     if !all_finite(input) || !sane(input[4], input[5]) || input[3] < 0.001 { return BAD_VALUE }
     let start = Spring { x: input[0], v: input[1] }
-    let last = std.num.min(out.len(), 2400) - 1
-    for i in 0..last {
+    for i in 0..std.num.min(out.len(), 2400) {
         let s = advance(start, input[2], input[3] * (i + 1).to_f64(), input[4], input[5])
         if settled(s, input[2]) {
             out[i] = input[2]
@@ -66,6 +65,5 @@ pub fn curve(input: [f64], mut out: [f64]) -> i32 {
         }
         out[i] = s.x
     }
-    out[last] = input[2]
-    (last + 1).to_i32()
+    BAD_VALUE
 }
