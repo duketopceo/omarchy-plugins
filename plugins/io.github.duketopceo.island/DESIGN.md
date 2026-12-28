@@ -1006,11 +1006,11 @@ Every card page shares one frame: the 28 px band (the compact pill row) on top, 
 
 Approval: pending owner review. No QML changes until it is given.
 
-Everything above stays the 0.7.0 contract. This part changes where the closed Island lives and how the card is arranged. Spacing, motion, state fills and theme colours carry over unchanged.
+Everything above stays the 0.7.0 contract. This part changes where the closed Island lives and how the card is arranged. Spacing, type, motion, state fills and theme colours carry over unchanged.
 
 ## 0.8 Closed: the pill is part of the bar
 
-The pill is a bar widget, 28 px high inside Omarchy's bar. It no longer floats above it. Bar rows below are 100 columns wide, shortened from the real screen.
+The pill is a bar widget inside Omarchy's bar. It no longer floats above it. It is 28 px high, or as high as the bar when the bar is lower: Omarchy's own default is 26 px. Bar rows below are 100 columns wide, shortened from the real screen.
 
 No notch, or an external screen. The pill is centered on the screen:
 
@@ -1043,11 +1043,20 @@ Each screen is measured on its own. The pill steps down at once and steps back u
 | icon | the icon alone, or the time when nothing is live | `([art])` |
 | hidden | nothing, only when an icon does not fit either | |
 
+On a notched screen each step keeps clear of the camera:
+
+| Step | Drawn as |
+|---|---|
+| full | `(12:41   #### camera ####   [g] 2:41)` |
+| short | `(12:41   #### camera ####   [g])` |
+| icon | `(#### camera ####   [g])` |
+| hidden | nothing |
+
 When neighbouring widgets cannot be measured, the pill stays at the icon step.
 
 ## 0.8 Closed: second activity
 
-A second live activity gets its own round bubble, 6 px from the pill, inside the bar. It goes first when room runs out.
+A second live activity gets its own round bubble, 6 px from the pill as shipped today, inside the bar. It goes first when room runs out.
 
 ```text
 [1] 2 3 4                   (12:41   [art] Song title    ||| ) ([timer])          [wifi] [vol] [bat]
@@ -1060,8 +1069,8 @@ An alert is the one thing that may drop below the bar while the card is closed. 
 ## 0.8 Card frame
 
 - Opens directly under the pill, on the screen that was clicked. A key binding opens it on the focused screen; Escape closes it.
-- One row of icon tabs at the bottom. The current tab is filled. The other pages (Inbox, Shots, Messages, Dayflow, Settings) are under `[more]`.
-- Three text sizes at most on a page: 15 px for the main line, 12 px for text, 10 px for labels.
+- One row of icon tabs at the bottom. The current tab is filled. There are seven tabs, one more than the 0.7.0 limit of six, because icons are narrower than words. The other pages (Inbox, Shots, Messages, Dayflow, Settings) are under `[more]`.
+- The 0.7.0 type scale stays. A page uses at most three of its sizes, and labels differ by colour rather than by smaller text.
 - Groups are separated by space. A box is used only for something that can be pressed.
 - The card is as tall as its content, up to 380 px.
 
@@ -1134,7 +1143,28 @@ Nothing playing and nothing planned:
 ╰──────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-Per-app volume opens in place from the volume label. Lyrics, when turned on, take the place of the player and output rows.
+Per-app volume opens in place of the player and output rows, from the volume label:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  volume by app                                                                           │
+│  Spotify                                                      ━━━━━━━━━━━━━━──────  70%  │
+│  Firefox                                                      ━━━━━━━━────────────  40%  │
+│  Discord                                                      ━━━━━━━━━━━━━━━━━━━━ 100%  │
+│                                                                                          │
+│  ( Back )                                                                                │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+Lyrics, when turned on, use the same place. The current line is in the main text colour:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  The line before this one                                                                │
+│  The line being sung now                                                                 │
+│  The line after this one                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
 
 ## 0.8 Page: Agents
 
@@ -1193,6 +1223,14 @@ One box for both: words with a time become a reminder, anything else becomes a t
 
 The line under the box says what was understood before anything is saved.
 
+A timer or stopwatch is started from Home and shows there while it runs:
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  [stopwatch]   04:12.6                                  ( Lap )   ( Pause )   ( Reset )  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
 ## 0.8 Page: Shelf
 
 ```text
@@ -1231,6 +1269,23 @@ Empty: "Drop files here". Copy is the default. An item leaves the shelf only aft
 │  ( Wi-Fi )   ( Bluetooth )   ( Night light )   ( Keep awake )                            │
 │                                                                                          │
 │   [home]    [music]    [agents]    [todo]    [shelf]   ((system)) [bell]  [pin]  [more]  │
+│                                                                                          │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+## 0.8 Page: More
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                          │
+│  12:41  Sun 27 Dec                                                            14C Clear  │
+│                                                                                          │
+│                                                                                          │
+│  ( [inbox] Inbox )       ( [shots] Shots )       ( [msg] Messages )                      │
+│                                                                                          │
+│  ( [cal] Dayflow )       ( [gear] Settings )                                             │
+│                                                                                          │
+│   [home]    [music]    [agents]    [todo]    [shelf]    [system]  [bell]  [pin]  [more]  │
 │                                                                                          │
 ╰──────────────────────────────────────────────────────────────────────────────────────────╯
 ```

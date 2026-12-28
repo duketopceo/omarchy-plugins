@@ -9,7 +9,7 @@ Every function takes a list of numbers and fills another. It returns how many it
 
 ## Why it runs in a sandbox
 
-[Blood](https://github.com/anomalyco/blood) is pre-alpha, and its security notes say the compiler still accepts some unsafe programs. So the core is built to WebAssembly, and the Rust engine in `../host` runs it with no imports, a time limit and a memory limit. A fault ends one call, not Island.
+[Blood](https://github.com/anomalyco/blood) is pre-alpha, and its security notes say the compiler still accepts some unsafe programs. So the core is built to WebAssembly, and the Rust engine in `../host` runs it with no imports, an instruction limit and a memory limit. A fault ends one call, not Island.
 
 ## Changing it
 

@@ -562,6 +562,9 @@ fn repeat(core: &mut Core, p: Repeat) -> Answer {
     if !(1..=400).contains(&p.limit) {
         return Err(ApiError::BadParams("limit must be 1 to 400".into()));
     }
+    if p.count.is_some() && p.until.is_some() {
+        return Err(ApiError::BadParams("give count or until, not both".into()));
+    }
     if p.count.is_some_and(|n| n < 1.0) {
         return Err(ApiError::BadParams("count must be at least 1".into()));
     }

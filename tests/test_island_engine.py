@@ -39,7 +39,8 @@ pytestmark = pytest.mark.skipif(bool(MISSING), reason=f"not installed: {', '.joi
 
 @pytest.fixture(scope="module")
 def engine():
-    subprocess.run(["cargo", "build", "--locked", "--quiet"], cwd=HOST, check=True, timeout=600)
+    env = {**os.environ, "CARGO_TARGET_DIR": str(HOST / "target")}
+    subprocess.run(["cargo", "build", "--locked", "--quiet"], cwd=HOST, check=True, timeout=600, env=env)
     return HOST / "target/debug/island-engine"
 
 
@@ -78,13 +79,17 @@ def differences(cases, got, want):
 
 def geom_cases():
     r = random.Random(1)
-    models = ["j314", "j316", "j413", "j415", "j293", "j493", "j999", "", "imac", "J316"]
+    known = "314 316 414 416 504 514 516 604 614 616 413 415 613 615 713 715 293 313 493"
+    models = [f"j{n}" for n in known.split()] + ["j999", "", "imac", "J316"]
     panels = [(3024, 1964), (3456, 2234), (2560, 1664), (2880, 1864), (1920, 1080), (3000, 2000)]
     cases = []
+
+    def off():
+        return r.choice([0, 0, 0, 0, 1, 4, 5, -4, -5])
+
     for _ in range(3000):
         pw, ph = r.choice(panels)
-        scale = r.choice([1, 1.25, 1.5, 1.6, 2, 3])
-        near = r.choice([0, 0, 1, 4, 5, -4])
+        scale = r.choice([1, 1.25, 1.5, 1.6, 2, 3, 9, 11, 13])
         w, h = pw / scale, ph / scale
         if r.random() < 0.15:
             w, h = h, w
@@ -93,7 +98,7 @@ def geom_cases():
             {
                 "model": r.choice(models),
                 "cutouts": [
-                    {"connector": connector, "width": pw + near, "height": ph - near, "top": r.choice([0, 32, 74])}
+                    {"connector": connector, "width": pw + off(), "height": ph + off(), "top": r.choice([0, 32, 74])}
                     for _ in range(r.randint(0, 3))
                 ],
                 "screen": {
@@ -144,31 +149,36 @@ def test_pill_matches_the_javascript(engine):
 def test_card_height_matches_the_javascript(engine):
     r = random.Random(3)
     keys = ["band", "pad", "content", "gap", "pageRowH"]
-    cases = [{**{k: r.uniform(0, 200) for k in keys}, "max": 380, "min": r.choice([0, 120])} for _ in range(1000)]
+    cases = []
+    for _ in range(1000):
+        most = r.choice([20, 200])
+        cases.append({**{k: r.uniform(0, most) for k in keys}, "max": 380, "min": r.choice([0, 120])})
     want = js("Presentation.js", "return {height: M.cardHeight(c)}", cases)
+    assert {120, 380} <= {w["height"] for w in want}
     assert differences(cases, ask(engine, "cardHeight", cases), want) == []
 
 
 def test_room_and_fit_never_overlap_a_neighbour(engine):
     r = random.Random(4)
     rooms = [
-        {"center": r.uniform(0, 3000), "left": r.uniform(0, 3000), "right": r.uniform(0, 3000), "gap": 8}
+        {"center": r.uniform(0, 3000), "left": r.uniform(0, 3000), "right": r.uniform(0, 3000), "gap": r.uniform(0, 20)}
         for _ in range(1000)
     ]
     forms = ["hidden", "icon", "short", "full"]
     cases, want = [], []
     for spot, reply in zip(rooms, ask(engine, "room", rooms), strict=True):
-        side = min(spot["center"] - spot["left"], spot["right"] - spot["center"]) - 8
+        side = min(spot["center"] - spot["left"], spot["right"] - spot["center"]) - spot["gap"]
         assert reply == {"room": max(0, 2 * side)}
         icon = r.uniform(20, 60)
         short = icon + r.uniform(0, 100)
         full = short + r.uniform(0, 200)
         now = r.choice([None, *forms])
-        room = r.choice([reply["room"], r.uniform(0, 400), icon, short, full, full + 12])
-        cases.append({"room": room, "form": now, "full": full, "short": short, "icon": icon, "margin": 12})
+        margin = r.choice([0, 12, r.uniform(0, 30)])
+        room = r.choice([reply["room"], r.uniform(0, 400), icon, short, full, full + margin])
+        cases.append({"room": room, "form": now, "full": full, "short": short, "icon": icon, "margin": margin})
         widths = [0, icon, short, full]
         at = 3 if now is None else forms.index(now)
-        fits = [i for i in range(4) if i == 0 or widths[i] + (12 if i > at else 0) <= room]
+        fits = [i for i in range(4) if i == 0 or widths[i] + (margin if i > at else 0) <= room]
         want.append({"form": forms[max(fits)], "width": widths[max(fits)]})
     assert differences(cases, ask(engine, "fit", cases), want) == []
 
@@ -200,6 +210,8 @@ def test_rank_matches_the_javascript(engine):
                 "now": 100,
             }
         )
+    many = [{"id": f"a{i}", "active": True, "text": "x", "priority": i % 5, "cardOnly": False} for i in range(64)]
+    cases.append({"list": many, "held": ["a9", "a63", "a0"], "cardShown": True, "now": 100})
     body = """
     const at = a => a ? c.list.indexOf(a) : null;
     const l = M.layout(c.list, c.held, c.cardShown, c.now);
@@ -232,11 +244,11 @@ def test_todo_order(engine):
 # ---- timer ----
 
 
-def timer_model(r):
+def timer_model(r, *odd):
     return {
         "state": r.choice(STATES),
         "endsAt": r.choice([0, 999, 1000, 1001, 61_000, 3_700_500]),
-        "remainingMs": r.choice([0, 1, 1000, 59_999, 86_400_000]),
+        "remainingMs": r.choice([*odd, 0, 1, 1000, 59_999, 86_400_000]),
         "totalMs": r.choice([0, 5000, 86_400_000]),
         "doneUntil": r.choice([0, 1000, 1001, 9000]),
     }
@@ -263,7 +275,7 @@ def test_timer_moves_match_the_javascript(engine):
 
 def test_timer_view_matches_the_javascript(engine):
     r = random.Random(8)
-    cases = [{"now": r.choice([0, 999, 1000, 1001, 5400]), "model": timer_model(r)} for _ in range(4000)]
+    cases = [{"now": r.choice([0, 999, 1000, 1001, 5400]), "model": timer_model(r, -5)} for _ in range(4000)]
     body = """
     const a = M.activity(c.model, c.now);
     const left = M.remaining(c.model, c.now);
@@ -329,6 +341,7 @@ def test_curve_is_the_javascript_spring_frame_by_frame(engine):
     }
     """
     )
+    cases.append({**cases[0], "x": 0, "v": 0, "target": 720, "dt": 0.001, "duration": 1})
     for case, got, want in zip(cases, ask(engine, "curve", cases), js("Motion.js", body, cases), strict=True):
         assert got["positions"] == pytest.approx(want, rel=1e-9, abs=1e-9), case
 
@@ -383,7 +396,39 @@ def test_the_longest_repeats_stay_inside_the_time_limit(engine):
     base = {"interval": 1, "first": 0, "from": 2_900_000, "limit": 400}
     cases = [{**base, "every": e, "count": c} for e in ("day", "week", "month", "year") for c in (None, 10_000)]
     cases.append({**base, "every": "week", "count": 10_000, "interval": 999})
-    assert [r for r in ask(engine, "repeat", cases) if "days" not in r] == []
+    lengths = [len(r["days"]) for r in ask(engine, "repeat", cases)]
+    assert lengths == [400, 0, 400, 0, 400, 0, 90, 90, 5]
+
+
+def test_requests_outside_the_limits_are_refused(engine):
+    week = {"every": "week", "interval": 1, "weekdays": [], "first": 1, "from": 1, "limit": 5}
+    fit = {"room": 100, "form": None, "full": 90, "short": 50, "icon": 20, "margin": 5}
+    move = {"x": 0, "v": 0, "target": 9, "dt": 1 / 120, "duration": 0.5, "bounce": 0}
+    many = [{"id": f"a{i}", "active": True, "text": "x", "priority": 1} for i in range(65)]
+    wrong = {
+        "repeat": [
+            {**week, **change}
+            for change in (
+                {"interval": 0},
+                {"interval": 1.5},
+                {"interval": 1000},
+                {"count": 0},
+                {"count": 10_001},
+                {"count": 2, "until": 9},
+                {"weekdays": [7]},
+                {"first": -1},
+                {"from": 2_932_897},
+                {"limit": 0},
+                {"limit": 401},
+            )
+        ],
+        "fit": [{**fit, **change} for change in ({"icon": 0}, {"short": 10}, {"full": 40}, {"margin": -1})],
+        "curve": [{**move, **change} for change in ({"dt": 0}, {"duration": 11}, {"duration": 0}, {"bounce": 1})],
+        "rank": [{"list": many, "cardShown": False, "now": 0}],
+    }
+    for method, cases in wrong.items():
+        replies = ask(engine, method, cases)
+        assert [c for c, reply in zip(cases, replies, strict=True) if reply.get("code") != "bad_params"] == []
 
 
 # ---- the module itself ----
@@ -402,4 +447,6 @@ def test_a_wrong_module_is_noticed(engine, tmp_path):
     changed = tmp_path / "wrong.wasm"
     changed.write_bytes(wasm.replace(right, wrong))
     cases = geom_cases()[:50]
-    assert differences(cases, ask(engine, "geom", cases, core=changed), geom_js(cases))
+    got = ask(engine, "geom", cases, core=changed)
+    assert {reply["cameraWidth"] for reply in got} >= {161}
+    assert differences(cases, got, geom_js(cases))

@@ -111,7 +111,9 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends clang lld
 
       - name: Rebuild the core from source
-        run: engine/build-core.sh
+        run: |
+          engine/build-core.sh
+          git diff --exit-code engine/host/core.wasm.sha256
 
       - name: Compare the rebuilt core with the JavaScript
         run: |
