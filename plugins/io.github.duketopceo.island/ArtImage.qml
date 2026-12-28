@@ -32,14 +32,12 @@ ClippingRectangle {
     Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(160) } }
   }
 
-  Text {
+  Icon {
     visible: !art.ready
-    textFormat: Text.PlainText
-    text: Glyphs.GLYPHS.music
+    glyph: Glyphs.GLYPHS.music
     color: art.ink
     opacity: 0.8
-    font.family: Commons.Style.font.family
-    font.pixelSize: art.glyphSize
+    size: art.glyphSize
     anchors.centerIn: parent
   }
 }

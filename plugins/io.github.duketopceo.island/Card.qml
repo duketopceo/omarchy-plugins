@@ -357,10 +357,9 @@ Item {
       radius: height / 2
       onClicked: if (card.island) card.island.toggleDnd()
 
-      Txt {
-        kind: "caption"
-        icon: true
-        text: Dnd.GLYPH
+      Icon {
+        glyph: Dnd.GLYPH
+        size: Commons.Style.font.body
         color: dndToggle.on ? Commons.Color.accent : card.textColor
         opacity: dndToggle.on || dndToggle.hovered ? 1 : 0.75
         anchors.centerIn: parent

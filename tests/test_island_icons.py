@@ -19,13 +19,29 @@ def js(expr):
     return json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
 
 
-FIRST_SET = {"play", "pause", "next", "previous", "stop", "record", "close", "check", "mic", "bell", "folder", "music",
-             "timer", "timer-paused", "bell-off"}
+def used_code_points():
+    """Every glyph code point the plugin's .js modules name: cp()/_cp() calls,
+    String.fromCharCode surrogate pairs and literal plane-15 characters."""
+    found = {}
+    for f in sorted(PLUGIN.glob("*.js")):
+        if f.name == "Icons.js":
+            continue
+        src = f.read_text()
+        cps = [int(h, 16) for h in re.findall(r"\b_?cp\(\s*(0x[0-9A-Fa-f]{5})\s*\)", src)]
+        for hi, lo in re.findall(r"fromCharCode\(\s*(0x[Dd][89ABab][0-9A-Fa-f]{2})\s*,\s*(0x[Dd][C-Fc-f][0-9A-Fa-f]{2})\s*\)", src):
+            cps.append((int(hi, 16) - 0xD800) * 0x400 + int(lo, 16) - 0xDC00 + 0x10000)
+        cps += [ord(c) for c in src if ord(c) >= 0xF0000]
+        for c in cps:
+            found.setdefault(c, f.name)
+    return found
 
 
-def test_first_set_is_drawn():
-    names = js("Object.keys(I.ICONS).map(k => I.ICONS[k].name)")
-    assert set(names) == FIRST_SET
+def test_every_glyph_the_modules_use_is_drawn():
+    used = used_code_points()
+    assert len(used) >= 49, "the scan stopped finding glyphs"
+    drawn = set(js("Object.keys(I.ICONS).map(Number)"))
+    missing = {hex(c): used[c] for c in sorted(used) if c not in drawn}
+    assert not missing, f"{len(missing)} fall back to the font: {missing}"
 
 
 def test_paths_stay_on_the_24_grid():
@@ -43,7 +59,7 @@ def test_glyph_strings_resolve_by_code_point():
 
 
 def test_unknown_and_words_fall_back_to_text():
-    assert js("[I.lookup(''), I.lookup('Join'), I.lookup('+1 min'), I.lookup(null), I.lookup(G.GLYPHS.wifi)]") == [None] * 5
+    assert js("[I.lookup(''), I.lookup('Join'), I.lookup('+1 min'), I.lookup(null), I.lookup('A')]") == [None] * 5
 
 
 def test_code_point_decodes_surrogate_pairs():
@@ -55,3 +71,14 @@ def test_icon_keeps_stroke_constant_and_theme_coloured():
     assert "Icons.STROKE * Icons.GRID / Math.max(1, icon.size)" in src
     assert "Commons.Color.popups.text" in src
     assert "visible: !icon.drawn" in src
+
+
+def test_no_qml_draws_a_glyph_as_plain_text():
+    # R7: every glyph renders through Icon.qml; `text:` bound to a glyph value would bypass it.
+    bad = []
+    pat = re.compile(r"^\s*text:\s*(Glyphs\.GLYPHS|Glyphs\.profileGlyph|Dnd\.GLYPH|[A-Za-z.]*\bGLYPH\b)")
+    for f in sorted(PLUGIN.glob("*.qml")):
+        for n, line in enumerate(f.read_text().splitlines(), 1):
+            if pat.search(line):
+                bad.append(f"{f.name}:{n}")
+    assert bad == []

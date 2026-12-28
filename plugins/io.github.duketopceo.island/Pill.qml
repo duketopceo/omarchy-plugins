@@ -103,15 +103,13 @@ Item {
     anchors.verticalCenter: parent.verticalCenter
   }
 
-  Text {
+  Icon {
     id: dndGlyph
     visible: pill.dnd
-    textFormat: Text.PlainText
-    text: Dnd.GLYPH
+    glyph: Dnd.GLYPH
     color: pill.textColor
     opacity: 0.8
-    font.family: Commons.Style.font.family
-    font.pixelSize: Commons.Style.font.bodySmall
+    size: Commons.Style.font.bodySmall
     anchors.left: weatherText.visible ? weatherText.right : timeText.right
     anchors.leftMargin: Commons.Style.spacing.sm
     anchors.verticalCenter: parent.verticalCenter

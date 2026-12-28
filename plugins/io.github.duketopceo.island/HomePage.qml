@@ -201,7 +201,7 @@ Item {
       readonly property var wx: page.island ? page.island.weather : null
       readonly property int upcoming: page.island && page.island.agenda ? page.island.agenda.length : 0
       Label {
-        kind: "display"
+        kind: "largeTitle"
         text: parent.wx ? parent.wx.temp : (parent.upcoming > 0 ? String(parent.upcoming) : "Clear")
       }
       Label {
@@ -460,26 +460,25 @@ Item {
     }
 
     // ---- clipboard (0.8.0 U5): the three newest text clips from CopyQ ----
-    Column {
+    Section {
       id: clipSection
       visible: page.clipRows.length > 0
       width: parent.width
-      spacing: 0
       HoverButton {
         width: parent.width
         height: page.rowH
         hint: "Open clipboard history"
         onClicked: if (page.island) page.island.openClipboard()
         Label {
-          kind: "label"
+          kind: "headline"
           anchors.left: parent.left
-          anchors.leftMargin: Commons.Style.spacing.md
+          anchors.leftMargin: clipSection.inset
           anchors.verticalCenter: parent.verticalCenter
           text: "Clipboard"
         }
         Caption {
           anchors.right: parent.right
-          anchors.rightMargin: Commons.Style.spacing.md
+          anchors.rightMargin: clipSection.inset
           anchors.verticalCenter: parent.verticalCenter
           text: "Open"
         }
@@ -499,9 +498,9 @@ Item {
           }
           Caption {
             anchors.left: parent.left
-            anchors.leftMargin: Commons.Style.spacing.md
+            anchors.leftMargin: clipSection.inset
             anchors.right: parent.right
-            anchors.rightMargin: Commons.Style.spacing.md
+            anchors.rightMargin: clipSection.inset
             anchors.verticalCenter: parent.verticalCenter
             muted: page.copiedIndex !== modelData.index
             text: page.copiedIndex === modelData.index ? "Copied" : modelData.label
@@ -527,7 +526,8 @@ Item {
 
       ActivityButton {
         visible: page.island !== null && page.island.dndAvailable === true
-        label: Dnd.GLYPH + "  Do Not Disturb"
+        glyph: Dnd.GLYPH
+        label: "Do Not Disturb"
         hint: page.island !== null && page.island.dndOn === true ? "Turn off Do Not Disturb" : "Turn on Do Not Disturb"
         emphasized: page.island !== null && page.island.dndOn === true
         onClicked: page.island.toggleDnd()

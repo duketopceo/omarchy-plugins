@@ -54,14 +54,14 @@ Item {
       level: tile.modelData.level
       tone: tile.modelData.tone === "urgent" ? Commons.Color.urgent : Commons.Color.accent
 
-      Txt {
+      Icon {
         icon: true
         visible: tile.modelData.charging
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.16
-        width: implicitWidth
         color: Commons.Color.accent
-        text: Glyphs.GLYPHS.bolt
+        glyph: Glyphs.GLYPHS.bolt
+        size: Commons.Style.font.heading
       }
       Txt {
         anchors.centerIn: parent
@@ -111,11 +111,11 @@ Item {
         anchors.centerIn: parent
         spacing: Commons.Style.spacing.lg
 
-        Txt {
-          icon: true
+        Icon {
           anchors.verticalCenter: parent.verticalCenter
-          muted: !chip.modelData.on
-          text: Glyphs.GLYPHS[chip.modelData.icon]
+          glyph: Glyphs.GLYPHS[chip.modelData.icon] || ""
+          size: Commons.Style.font.body
+          color: chip.modelData.on ? Commons.Color.popups.text : Commons.Color.muted
         }
         Txt {
           anchors.verticalCenter: parent.verticalCenter
@@ -205,11 +205,11 @@ Item {
               anchors.centerIn: parent
               spacing: Commons.Style.spacing.lg
 
-              Txt {
-                icon: true
+              Icon {
                 anchors.verticalCenter: parent.verticalCenter
                 color: segment.selected ? Commons.Color.menu.selectedText : Commons.Color.popups.text
-                text: Glyphs.profileGlyph(segment.modelData.name)
+                glyph: Glyphs.profileGlyph(segment.modelData.name)
+                size: Commons.Style.font.body
               }
               Txt {
                 anchors.verticalCenter: parent.verticalCenter

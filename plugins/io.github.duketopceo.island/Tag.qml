@@ -33,12 +33,11 @@ Rectangle {
       color: tag.tone
       opacity: tag.dim ? 0.6 : 1
     }
-    Txt {
+    Icon {
       visible: tag.mark === "check"
-      icon: true
-      kind: "caption"
+      glyph: Glyphs.GLYPHS.check
+      size: Commons.Style.font.body
       color: tag.tone
-      text: Glyphs.GLYPHS.check
       anchors.verticalCenter: parent.verticalCenter
     }
     Txt {
