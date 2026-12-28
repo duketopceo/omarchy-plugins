@@ -4,7 +4,9 @@
 `island-clipboard list` prints {"ok", "rows": [{index, fp, text}]}: the three
 newest text rows from lukedaduke.copyq's copyq-list.py, which already moves
 API-key shaped clips into its encrypted hot vault. Hot-vault, hidden-mime and
-non-text rows are dropped, so the section follows the overlay's secret policy.
+non-text rows are dropped, and so are token-shaped clips that filter can miss
+(JWTs, key prefixes, long unbroken hex or base64), because the section shows
+on hover.
 
 `island-clipboard copy <index> <fp>` copies that clip back through the
 plugin's fingerprint-checked copyq-activate.sh; a clip that changed since the
@@ -23,6 +25,19 @@ FETCH = 10
 TEXT_MAX = 200
 HIDDEN_MIME = "application/x-copyq-hidden"
 FP_RE = re.compile(r"^[ti][0-9a-f]+:[0-9]+$")
+# Token-shaped clips the CopyQ plugin's own filter can miss (JWTs, key
+# prefixes, long unbroken hex or base64): shown on hover, so never listed.
+TOKEN_RES = (
+    re.compile(r"\beyJ[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abp]|glpat|AKIA)[-_]?[A-Za-z0-9_-]{16,}"),
+    re.compile(r"^\s*[0-9a-fA-F]{32,}\s*$"),
+    re.compile(r"^\s*[A-Za-z0-9+/_.-]{40,}={0,2}\s*$"),
+    re.compile(r"^\s*[A-Za-z0-9+/_-]{32,}={0,2}\s*$"),
+)
+
+
+def token_shaped(text: str) -> bool:
+    return any(r.search(text) for r in TOKEN_RES)
 
 
 def plugin_bin() -> Path:
@@ -47,7 +62,7 @@ def rows_from(entries) -> list:
             index = int(e.get("index"))
         except (TypeError, ValueError):
             continue
-        if not text.strip() or index < 0 or not FP_RE.match(fp):
+        if not text.strip() or index < 0 or not FP_RE.match(fp) or token_shaped(text):
             continue
         out.append({"index": index, "fp": fp, "text": text[:TEXT_MAX]})
         if len(out) == ROWS:

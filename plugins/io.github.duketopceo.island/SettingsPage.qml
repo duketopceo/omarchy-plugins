@@ -100,8 +100,9 @@ Item {
 
       Txt {
         required property var modelData
+        // A Column gives an invisible item no space; a height bound to
+        // implicitHeight here looped through the wrapped width (0.8.0 Section).
         visible: modelData.helper !== undefined
-        height: visible ? implicitHeight : 0
         kind: "caption"
         wrap: true
         width: grid.width

@@ -55,7 +55,6 @@ Item {
       tone: tile.modelData.tone === "urgent" ? Commons.Color.urgent : Commons.Color.accent
 
       Icon {
-        icon: true
         visible: tile.modelData.charging
         anchors.horizontalCenter: parent.horizontalCenter
         y: parent.height * 0.16

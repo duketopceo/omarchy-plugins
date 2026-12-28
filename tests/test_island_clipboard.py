@@ -139,3 +139,30 @@ def test_home_commits_the_clipboard_section_with_the_card_height():
 def test_clipboard_setting_defaults_on_and_is_listed():
     assert "clipboard: true" in _code("Settings.js")
     assert '{ key: "clipboard", label: "Clipboard" }' in _code("SettingsGroups.js")
+
+
+def test_clips_are_prefetched_so_the_first_open_counts_them():
+    src = _code("Island.qml")
+    assert "if (!root.opened) { root.refreshClipboard(); return }" in src
+    assert "running: true; onTriggered: root.refreshClipboard()" in src
+
+
+@pytest.mark.parametrize("secret", [
+    "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+    "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWx",
+    "ghp_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "dGhpcyBpcyBhIGxvbmcgYmFzZTY0IGVuY29kZWQgdG9rZW4gdmFsdWU=",
+    "eyJzdWIiOiJ0ZXN0LXVzZXIiLCJhdWQiOiJ0ZXN0In0x",   # a JWT cut before its first dot
+])
+def test_token_shaped_clips_never_reach_the_section(tmp_path, secret):
+    fake_home(tmp_path, [text(0, secret), text(1, "one"), text(2, "two"), text(3, "three")])
+    _, out = run(tmp_path, "list")
+    assert [r["text"] for r in out["rows"]] == ["one", "two", "three"]
+
+
+def test_ordinary_text_and_links_still_show(tmp_path):
+    rows = ["gh pr merge 96 --merge", "https://x.com/a/status/1000000000000000001", "Meeting notes for Friday"]
+    fake_home(tmp_path, [text(i, t) for i, t in enumerate(rows)])
+    _, out = run(tmp_path, "list")
+    assert [r["text"] for r in out["rows"]] == rows

@@ -669,8 +669,11 @@ Item {
     digest: root.digestUnread
   })
 
+  // Clips are read once at load and again as the card closes, so the Home
+  // height committed at the next open already counts them.
+  Timer { interval: 2000; running: true; onTriggered: root.refreshClipboard() }
   onOpenedChanged: {
-    if (!root.opened) return
+    if (!root.opened) { root.refreshClipboard(); return }
     homeStatus.refresh()
     root.refreshClipboard()
     notificationCenterFile.reload()

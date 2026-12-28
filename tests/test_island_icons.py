@@ -82,3 +82,22 @@ def test_no_qml_draws_a_glyph_as_plain_text():
             if pat.search(line):
                 bad.append(f"{f.name}:{n}")
     assert bad == []
+
+
+def test_icon_blocks_set_only_icon_properties():
+    # Icon.qml has glyph/size/color/pixelSize/weight; a Txt-only property left over
+    # from a Txt -> Icon swap fails at load ("Cannot assign to non-existent property")
+    # and takes the whole card down with it.
+    allowed_bad = ("icon:", "kind:", "text:", "muted:", "horizontalAlignment:", "font.", "wrap:", "elide:")
+    bad = []
+    for f in sorted(PLUGIN.glob("*.qml")):
+        s = f.read_text()
+        for m in re.finditer(r"\bIcon \{", s):
+            i, depth = m.end(), 1
+            while depth:
+                depth += {"{": 1, "}": -1}.get(s[i], 0)
+                i += 1
+            for line in s[m.start():i].splitlines()[1:]:
+                if line.strip().startswith(allowed_bad):
+                    bad.append(f"{f.name}: {line.strip()}")
+    assert bad == []
