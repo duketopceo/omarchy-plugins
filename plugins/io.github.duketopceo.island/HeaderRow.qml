@@ -103,13 +103,11 @@ Item {
       }
     }
 
-    Text {
+    Icon {
       visible: header.island !== null && header.island.dndOn === true
-      textFormat: Text.PlainText
-      text: Dnd.GLYPH
+      glyph: Dnd.GLYPH
       color: header.textColor
-      font.family: Commons.Style.font.family
-      font.pixelSize: Commons.Style.font.body
+      size: Commons.Style.font.body
       anchors.verticalCenter: parent.verticalCenter
     }
     Rectangle {

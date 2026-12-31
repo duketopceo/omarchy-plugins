@@ -1,6 +1,6 @@
-# Island 0.7.0 design contract
+# Island design contract (0.8.0)
 
-Approval: pending owner review in the 0.7.0 PR.
+Approval: 0.7.0 approved by the owner; the 0.8.0 changes below are pending owner review in the 0.8.0 PR.
 
 Status: proposal. This document is the contract the 0.7.0 redesign is built against (plan KTD1, requirement R1).
 Nothing in `*.qml` changes until the owner has reviewed it. Once approved it governs layout and sizing; the active
@@ -10,6 +10,19 @@ number is read from the shipped code (`Geom.js`, `Presentation.js`, `Pages.js`, 
 `tests/test_island_design_contract.py` checks that every id in `Pages.js` `PAGE_IDS` has a `## Page: <id>` section with an
 `### Empty state` and an `### Source unavailable` subsection, that each named surface has a heading, and that the motion
 table names open, resize, close and snap. A page added later cannot skip this document.
+
+## What 0.8.0 changes
+
+These override the sections below where they disagree.
+
+- **The pill lives in the bar.** `IslandBar.qml` is the plugin's bar widget, placed in `bar.layout.center`. It draws the compact pill as a plain capsule inside the bar's height (`bar.barSize` minus 4 px, a faint ink fill that strengthens on hover or while the card is open), never the camera ears: on a top bar over a camera cutout Omarchy draws the center section beside the right section, not at the camera. The Compact, Two-slot and Media pill surfaces below describe the pill's content, which is unchanged; their outline and position are the bar's.
+- **The card, alerts and HUD** are `IslandWindow.qml`'s spring-driven body, anchored under the widget (clamped to the screen) and fused to the bar's bottom edge. The window takes pointer input only while the card is open; hover over the pill or the card counts as one hover.
+- **Two-slot is the split pill.** The second activity pulls out of the main capsule as its own capsule beside it; both are one shader body that pinches apart and rejoins (reduce motion crossfades).
+- **Type scale** adds `largeTitle` (`font.display`, bold; the idle Home figure) and `headline` (`font.heading`, semibold; section state words and the Digest title).
+- **Section** is a new atom: an optional caption header above a rounded plate (`Tokens.plateRadius`), 16 px insets, and 1 px `popups.border` hairlines at the selected-fill alpha between rows.
+- **Grouped pages.** Each Settings group is a Section with hairlines between its blocks (delay fields, toggle grid); Inbox and Shelf rows are contiguous inside one Section (no per-row plate or gap); Dayflow is one Section (hero row over the stats row); Home's Clipboard is a Section of three 28 px rows below the tiles.
+- **Icons.** Every glyph is an Island stroke icon from `Icons.js` (24-unit grid, 1.5 px strokes, round caps), keyed by the Nerd Font code point `Glyphs.js` names. Chips draw the icon and the label separately.
+- **Glass** (Background blur) makes the card and alert surface 78% opaque on every screen; only a body fused to a camera cutout stays opaque.
 
 ## How to read the mockups
 
@@ -188,12 +201,12 @@ Nothing live: right ear shows the short date (`Fri 18`). Mic and camera dots sit
 
 ## Surface: Two-slot
 
-The second live activity is a detached 28 px bubble beside the pill (8 px gap), drawn when a second non-cardOnly activity is live. Example: media on top, a timer second.
+The split pill (`SplitPill.qml`): while a second non-cardOnly activity is live the pill pulls apart into two capsules, 6 px apart, drawn as one smooth-min body by `shaders/merge.frag`. The main capsule keeps the time, privacy dots and the higher-priority activity; the second shows the other's glyph and short text (elided at 120 px). The neck follows the `open` spring apart and the `close` spring back; at rest nothing animates. Reduce-motion fades the second capsule in and out. Example: a timer in the main capsule, media second.
 
 ```text
-──────╯                                   ╰──────   ╭────╮
-      │12:41      [camera cutout]    [g]2:41│   │[g] │
-      ╰───────────────────────────────────╯   ╰────╯
+╭──────────────────────╮ ╭──────────╮
+│12:41          [g]2:41│ │[g] Title │
+╰──────────────────────╯ ╰──────────╯
 ```
 
 ## Surface: Media pill
@@ -834,6 +847,28 @@ Content area 100 px tall (3 rows of the tile grid). The card resizes to fit it w
  │            Dropped files are held in memory; restart the shell to reset            │
  ╰────────────────────────────────────────────────────────────────────────────────────╯
 ```
+
+## Page: digest
+
+Opt-in (Settings, Pages, "AI digest"; off by default). A short AI summary of the Inbox and today's calendar, made by `bin/island-digest` through OpenRouter. The header holds the title, when the digest was made, and a Make digest button. The plate below shows the digest, at most five short lines. Listed on More while digests are on; promoted to a chip while a new digest is unread. Before sending, bodies are cut to 80 characters and links, codes and key-shaped strings are replaced; apps in `digest.excludeApps` are left out. A daily spend cap (`digest.cap`, default $0.05) is checked against the worst case of each call before it is made.
+
+```text
+╭──────────────────────────────────────────────────────────────────────────────────────────╮
+│  Digest                                              Made 11:40 AM   ( Make digest )     │
+│  ╭────────────────────────────────────────────────────────────────────────────────────╮  │
+│  │  - Dana asked about lunch at noon                                                  │  │
+│  │  - Standup at 2:00 PM                                                              │  │
+│  ╰────────────────────────────────────────────────────────────────────────────────────╯  │
+╰──────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+### Empty state
+
+Never made: "No digest yet" with the Make digest button. Nothing to summarise (no inbox items or events): "Nothing to summarise", and no call is made.
+
+### Source unavailable
+
+Key unavailable (omaseal locked or no `openrouter/<account>` entry): "OpenRouter key unavailable". Cap reached: "Daily spend cap reached". A failed call keeps the previous digest and says it failed. Generating disables the button.
 
 ## Page: inbox
 

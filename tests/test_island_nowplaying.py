@@ -87,24 +87,24 @@ def test_settings_web_art_defaults_on_and_is_boolean():
 
 # ---- compact media sizing ----
 def test_media_compact_on_notch_is_camera_plus_minimum_ears():
-    t = run(f"Presentation.compact({G_NOTCH},38,{{media:true,bubble:false,dots:0,screenWidth:1728}})")
+    t = run(f"Presentation.compact({G_NOTCH},38,{{media:true,dots:0,screenWidth:1728}})")
     assert t["width"] == 186 + 2 * 56
     assert t["earWidth"] == 56
 
 
 def test_media_compact_without_cutout_is_tight():
-    t = run(f"Presentation.compact({G_PLAIN},38,{{media:true,bubble:false,dots:0,screenWidth:3440}})")
+    t = run(f"Presentation.compact({G_PLAIN},38,{{media:true,dots:0,screenWidth:3440}})")
     assert t["width"] < 140
     assert t["width"] >= 2 * t["earWidth"]
 
 
 def test_media_compact_without_cutout_keeps_camera_gap_for_dots():
-    t = run(f"Presentation.compact({G_PLAIN},38,{{media:true,bubble:false,dots:1,screenWidth:3440}})")
+    t = run(f"Presentation.compact({G_PLAIN},38,{{media:true,dots:1,screenWidth:3440}})")
     assert t["width"] >= 160 + 2 * 56 - 1
 
 
 def test_media_tight_pill_zone_follows_target():
-    t = f"Presentation.compact({G_PLAIN},38,{{media:true,bubble:false,dots:0,screenWidth:3440}})"
+    t = f"Presentation.compact({G_PLAIN},38,{{media:true,dots:0,screenWidth:3440}})"
     r = run(f"Zone.rect('pill',{G_PLAIN},{t})")
     assert r["width"] == run(t)["width"] + 12
 

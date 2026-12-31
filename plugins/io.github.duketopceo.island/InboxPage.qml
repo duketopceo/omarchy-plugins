@@ -26,7 +26,7 @@ Item {
 
   function count() { return Presentation.reservedRows(page.rows.length, page.cap) }
   function heightFor(n) {
-    return page.headH + page.gap + Presentation.listHeight({ rows: n, rowH: page.rowH, gap: page.gap,
+    return page.headH + page.gap + Presentation.listHeight({ rows: n, rowH: page.rowH, gap: 0,
       empty: page.rows.length === 0, noteH: Tokens.tileHeight(3) })
   }
 
@@ -82,54 +82,56 @@ Item {
       }
     }
 
-    Repeater {
-      model: page.rows.slice(0, Math.max(0, page.maxRows))
+    Section {
+      id: list
+      visible: page.rows.length > 0
+      width: parent.width
 
-      Item {
-        id: cell
-        required property var modelData
-        width: parent.width
-        height: page.rowH
+      Repeater {
+        model: page.rows.slice(0, Math.max(0, page.maxRows))
 
-        Plate {
-          anchors.fill: parent
-        }
+        Item {
+          id: cell
+          required property var modelData
+          width: parent.width
+          height: page.rowH
 
-        Column {
-          anchors.left: parent.left
-          anchors.leftMargin: Commons.Style.spacing.xl
-          anchors.right: actions.left
-          anchors.rightMargin: Commons.Style.spacing.lg
-          anchors.verticalCenter: parent.verticalCenter
+          Column {
+            anchors.left: parent.left
+            anchors.leftMargin: list.inset
+            anchors.right: actions.left
+            anchors.rightMargin: Commons.Style.spacing.lg
+            anchors.verticalCenter: parent.verticalCenter
 
-          Txt { width: parent.width; text: cell.modelData.title !== "" ? cell.modelData.title : cell.modelData.appName }
-          Txt {
-            width: parent.width
-            kind: "caption"
-            text: cell.modelData.title !== "" && cell.modelData.body === "" ? cell.modelData.appName
-                  : (cell.modelData.body !== "" ? cell.modelData.appName + " · " + cell.modelData.body : "")
+            Txt { width: parent.width; text: cell.modelData.title !== "" ? cell.modelData.title : cell.modelData.appName }
+            Txt {
+              width: parent.width
+              kind: "caption"
+              text: cell.modelData.title !== "" && cell.modelData.body === "" ? cell.modelData.appName
+                    : (cell.modelData.body !== "" ? cell.modelData.appName + " · " + cell.modelData.body : "")
+            }
           }
-        }
 
-        Row {
-          id: actions
-          anchors.right: parent.right
-          anchors.rightMargin: Commons.Style.spacing.lg
-          anchors.verticalCenter: parent.verticalCenter
-          spacing: Commons.Style.spacing.md
+          Row {
+            id: actions
+            anchors.right: parent.right
+            anchors.rightMargin: list.inset
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Commons.Style.spacing.md
 
-          // Only when the sender declared a default action.
-          GlyphButton {
-            visible: cell.modelData.hasDefault === true
-            width: visible ? Commons.Style.spacing.controlHeight : 0
-            glyph: Glyphs.GLYPHS.open
-            hint: "Open"
-            onClicked: if (page.island) page.island.notifInvoke(cell.modelData.id)
-          }
-          GlyphButton {
-            glyph: Glyphs.GLYPHS.cancel
-            hint: "Dismiss"
-            onClicked: if (page.island) page.island.notifDismiss(cell.modelData.id)
+            // Only when the sender declared a default action.
+            GlyphButton {
+              visible: cell.modelData.hasDefault === true
+              width: visible ? Commons.Style.spacing.controlHeight : 0
+              glyph: Glyphs.GLYPHS.open
+              hint: "Open"
+              onClicked: if (page.island) page.island.notifInvoke(cell.modelData.id)
+            }
+            GlyphButton {
+              glyph: Glyphs.GLYPHS.cancel
+              hint: "Dismiss"
+              onClicked: if (page.island) page.island.notifDismiss(cell.modelData.id)
+            }
           }
         }
       }
