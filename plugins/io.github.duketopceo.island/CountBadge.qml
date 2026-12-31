@@ -20,18 +20,16 @@ Rectangle {
   radius: height / 2
   color: badge.muted ? "transparent" : Commons.Color.accent
   border.width: badge.muted ? Commons.Style.normalBorderWidth : 0
-  border.color: Qt.alpha(Commons.Color.popups.text, 0.4)
+  border.color: Qt.alpha(Commons.Color.popups.text, Commons.Style.normalBorderAlpha)
 
   Txt {
     id: label
     visible: badge.text !== ""
     anchors.centerIn: parent
     width: implicitWidth
-    kind: "caption"
-    opacity: 1
-    font.bold: true
+    kind: badge.muted ? "caption" : "label"
     numeric: true
-    color: badge.muted ? Qt.alpha(Commons.Color.popups.text, 0.7) : Commons.Color.popups.background
+    color: badge.muted ? captionInk : Commons.Color.popups.background
     text: badge.text
   }
 }

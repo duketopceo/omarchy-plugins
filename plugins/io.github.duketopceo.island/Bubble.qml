@@ -1,9 +1,13 @@
 import QtQuick 6.11
+import QtQuick.Shapes
 import qs.Commons as Commons
+import "Shape.js" as Outline
 
 // The split presentation's minimal bubble (R3, KTD6): the second live
 // activity's glyph in a circle beside the pill, flush with the top edge like
-// the pill. Pure black on a notch screen, theme colors elsewhere. A click
+// the pill on a notch screen, a detached circle on a capsule screen, drawn by
+// the same shape builder as the body (Shape.js) at circle size. Pure black on a
+// notch screen, theme colors elsewhere. A click
 // asks the window to open the card with this activity on top; hovering it
 // opens the card through the normal hover rules.
 Item {
@@ -14,16 +18,25 @@ Item {
   property color textColor: Commons.Color.popups.text
   signal clicked()
 
-  Rectangle {
-    // Taller than the bubble and clipped by nothing: the top half sits above
-    // the screen edge, so only the lower half's round shows.
-    y: -bubble.height / 2
-    width: bubble.width
-    height: bubble.height * 1.5
-    radius: bubble.width / 2
-    color: bubble.notch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
-    border.width: bubble.notch ? 0 : Commons.Style.normalBorderWidth
-    border.color: Commons.Color.popups.border
+  // Notch: flat top, round bottom (the builder's cutout form with no ear, so
+  // the pill's own ear never meets a second one). Capsule: a full circle.
+  Shape {
+    id: outline
+    readonly property var g: Outline.build(bubble.width, bubble.height, Math.min(bubble.width, bubble.height) / 2,
+                                           0, bubble.notch)
+    preferredRendererType: Shape.CurveRenderer
+
+    ShapePath {
+      fillColor: bubble.notch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
+      strokeWidth: -1
+      PathSvg { path: Outline.svg(outline.g.fill) }
+    }
+    ShapePath {
+      fillColor: "transparent"
+      strokeColor: Commons.Color.popups.border
+      strokeWidth: bubble.notch ? -1 : Commons.Style.normalBorderWidth
+      PathSvg { path: Outline.svg(outline.g.rim) }
+    }
   }
 
   // The glyph brightens under the pointer and the bubble dips to 0.96 while
