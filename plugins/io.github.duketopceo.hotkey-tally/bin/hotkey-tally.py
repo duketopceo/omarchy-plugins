@@ -150,15 +150,40 @@ def _live_binds() -> list[dict]:
         if not label or bind.get("mouse") or str(bind.get("key", "")).startswith("switch:"):
             continue
         key = _key_name(bind)
-        out.append({"key": key, "label": label})
+        keyless = not bind.get("key") and not bind.get("keycode")
+        out.append({"key": key, "label": label, "keyless": keyless})
     return out
+
+
+def _modifiers(key: str) -> str:
+    return " + ".join(p for p in normalize_key(key).split(" + ") if p in ("SUPER", "CTRL", "ALT", "SHIFT"))
+
+
+def _recover_keys(binds: list[dict], counts: dict[str, dict]) -> None:
+    """Fill in a key Hyprland did not report, only when exactly one fits.
+
+    The label and the modifiers must both match one recorded shortcut that no
+    other live binding owns, and one keyless binding.
+    """
+    owned = {binding_id(b["label"], b["key"]) for b in binds if not b.get("keyless")}
+    keyless = [(_modifiers(b["key"]), b["label"]) for b in binds if b.get("keyless")]
+    for bind in binds:
+        want = (_modifiers(bind["key"]), bind["label"])
+        if not bind.get("keyless") or keyless.count(want) != 1:
+            continue
+        found = [hit["key"] for rid, hit in counts.items()
+                 if rid not in owned and hit["key"] and (_modifiers(hit["key"]), hit["label"]) == want]
+        if len(found) == 1:
+            bind["key"] = normalize_key(found[0])
 
 
 def _joined(sort: str) -> list[dict]:
     counts = _counts()
     rows: list[dict] = []
     seen: set[str] = set()
-    for bind in _live_binds():
+    binds = _live_binds()
+    _recover_keys(binds, counts)
+    for bind in binds:
         rid = binding_id(bind["label"], bind["key"])
         seen.add(rid)
         hit = counts.get(rid)

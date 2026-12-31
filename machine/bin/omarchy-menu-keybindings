@@ -2,6 +2,13 @@
 
 # omarchy:summary=Display Hyprland keybindings defined in your configuration using an interactive search menu.
 #
+# Omarchy 4.6's shell calls `--records` to read the bind list and expects it
+# printed, not a menu. This fork (from 4.0.4) does not implement that mode, so it
+# goes to the packaged script.
+if [[ ${1:-} == --records ]]; then
+  exec /usr/bin/omarchy-menu-keybindings "$@"
+fi
+#
 # ── local fork (2026-10-31) ──────────────────────────────────────────────
 # Forked from /usr/bin/omarchy-menu-keybindings on Omarchy 4.0.4 because the
 # package copy is read-only under /usr/share. Delta is additive and marked
@@ -151,7 +158,10 @@ build_lua_bind_cache() {
     LUA_BIND_DISPATCHER_MAP["$cache_key"]="$dispatcher"
     LUA_BIND_ARG_MAP["$cache_key"]="$arg"
   done < <(
-    lua <<'LUA'
+    # A config the stub cannot satisfy must not leave a runaway lua behind after
+    # the menu closes, so the scan is time-boxed. -E keeps LUA_INIT and LUA_PATH
+    # from the environment out of the scan, which loads the user's config.
+    timeout 10 lua -E - <<'LUA'
 local modifiers = { SHIFT = 1, CTRL = 4, CONTROL = 4, ALT = 8, SUPER = 64 }
 
 local function split_keys(keys)
@@ -254,15 +264,80 @@ local function dsp_proxy(path)
   })
 end
 
+-- Stand-in for every Hyprland value the config reads while we only want its
+-- binds. It has to be safe for the loops and comparisons user configs run at
+-- load time: `ipairs` over it yields nothing (below), and comparisons,
+-- arithmetic, and concatenation degrade to harmless values instead of raising
+-- and aborting the scan halfway through the config.
 local noop
 noop = setmetatable({}, {
-  __index = function()
+  -- A collection answers its first index and `list[#list]` (which is 0) with a
+  -- stand-in and every other number with nil, so `while list[i] do` ends.
+  __index = function(_, key)
+    if type(key) == "number" and key ~= 1 and key ~= 0 then
+      return nil
+    end
+
     return noop
   end,
   __call = function()
     return noop
   end,
+  __len = function()
+    return 0
+  end,
+  __lt = function()
+    return false
+  end,
+  __le = function()
+    return false
+  end,
+  __unm = function()
+    return 0
+  end,
+  __add = function()
+    return 0
+  end,
+  __sub = function()
+    return 0
+  end,
+  __mul = function()
+    return 0
+  end,
+  __div = function()
+    return 0
+  end,
+  __mod = function()
+    return 0
+  end,
+  __idiv = function()
+    return 0
+  end,
+  __pow = function()
+    return 0
+  end,
+  __concat = function(left, right)
+    if rawequal(left, noop) then
+      return tostring(right)
+    end
+
+    return tostring(left)
+  end,
+  __tostring = function()
+    return ""
+  end,
 })
+
+-- A stub collection is empty to `ipairs`, so a loop over it never runs its
+-- body against stand-in values.
+local raw_ipairs = ipairs
+function ipairs(list)
+  if rawequal(list, noop) then
+    return function() end, list, 0
+  end
+
+  return raw_ipairs(list)
+end
 
 hl = setmetatable({
   dsp = dsp_proxy("hl.dsp"),
@@ -301,7 +376,13 @@ local file = io.open(config, "r")
 
 if file then
   file:close()
+  -- Stops a runaway loop in the config long before the timeout above, which
+  -- stays the backstop for one the hook cannot reach, such as in a coroutine.
+  debug.sethook(function()
+    error("instruction limit exceeded")
+  end, "", 50000000)
   local ok, err = pcall(dofile, config)
+  debug.sethook()
   if not ok and os.getenv("DEBUG") == "1" then
     io.stderr:write("[DEBUG] lua bind scan failed: " .. tostring(err) .. "\n")
   end
@@ -309,10 +390,13 @@ if file then
     -- A machine-specific default may not run in this read-only Lua shim.
     -- Still collect the personal bindings loaded after the defaults.
     pcall(dofile, os.getenv("HOME") .. "/.config/hypr/bindings.lua")
+    -- What was collected is shown, but is not a complete set worth caching.
+    os.exit(1)
   end
 end
 LUA
   )
+  wait $!
 }
 
 modmask_to_text() {
@@ -393,7 +477,6 @@ dynamic_bindings() {
       esac
 
       modifiers=$(modmask_to_text "$modmask")
-      arg="${arg//~\/.local\/share\/omarchy\/bin\//}"
 
       printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$modifiers" "$key" "$description" "$dispatcher" "$arg"
     done
@@ -414,6 +497,10 @@ static_bindings() {
 # - Prints display text and dispatch metadata as tab-separated fields.
 parse_binding_records() {
   awk -F $'\x1f' '
+function drop(text, prefix,    at) {
+    while ((at = index(text, prefix)) > 0) text = substr(text, 1, at - 1) substr(text, at + length(prefix))
+    return text
+}
 {
     # Combine the modifier and key (first two fields)
     key_combo = $1 " + " $2;
@@ -430,6 +517,7 @@ parse_binding_records() {
 
     if (action == "") {
         action = dispatcher (arg != "" ? "," arg : "");
+        action = drop(action, "~/.local/share/omarchy/bin/");
 
         # Clean up trailing commas, remove leading "exec, ", and trim
         sub(/,$/, "", action);
@@ -511,9 +599,9 @@ prioritize_entries() {
 }
 
 output_binding_records_uncached() {
-  local dynamic
+  local dynamic scanned=1
 
-  build_lua_bind_cache
+  build_lua_bind_cache || scanned=0
   dynamic=$(dynamic_bindings)
 
   {
@@ -524,33 +612,38 @@ output_binding_records_uncached() {
     parse_binding_records |
     prioritize_entries
 
-  # Fail when Hyprland reported no binds so the fallout of a broken hyprctl
-  # is never cached.
-  [[ -n $dynamic ]]
+  # Fail when Hyprland reported no binds or the Lua scan did not finish, so the
+  # fallout of either is never cached.
+  [[ -n $dynamic ]] && (( scanned ))
 }
 
 keybindings_cache_key() {
   {
-    printf 'v14\n'
+    printf 'v15\n'
     hyprctl devices 2>/dev/null | grep -F 'active keymap:'
     hyprctl binds 2>/dev/null
   } | sha256sum | awk '{ print $1 }'
 }
 
+# Prints the records, and caches them only when the set is complete.
 refresh_keybindings_cache() {
   local cache_dir="$1"
   local cache_file="$2"
   local cache_name="$3"
   local tmp_file
 
-  tmp_file=$(mktemp "$cache_dir/keybindings.XXXXXX") || return 1
+  if ! tmp_file=$(mktemp "$cache_dir/keybindings.XXXXXX"); then
+    output_binding_records_uncached
+    return
+  fi
 
   if output_binding_records_uncached >"$tmp_file"; then
     mv "$tmp_file" "$cache_file"
     find "$cache_dir" -maxdepth 1 -type f -name 'keybindings-*.records' ! -name "$cache_name" -delete 2>/dev/null || true
+    cat "$cache_file"
   else
+    cat "$tmp_file"
     rm -f "$tmp_file"
-    return 1
   fi
 }
 
@@ -577,12 +670,23 @@ output_binding_records() {
   # hotkey-tally: annotate on read, never before caching, so counts stay live
   # while the (bind-keyed) record cache stays valid.
   if [[ -s $cache_file ]]; then
-    cat "$cache_file" | tally_annotate | parse_keycodes | mac_key_names
-  elif mkdir -p "$cache_dir" 2>/dev/null && refresh_keybindings_cache "$cache_dir" "$cache_file" "$cache_name"; then
-    cat "$cache_file" | tally_annotate | parse_keycodes | mac_key_names
+    cat "$cache_file"
+  elif mkdir -p "$cache_dir" 2>/dev/null; then
+    refresh_keybindings_cache "$cache_dir" "$cache_file" "$cache_name"
   else
-    output_binding_records_uncached | tally_annotate | parse_keycodes | mac_key_names
-  fi
+    output_binding_records_uncached
+  fi | tally_annotate | parse_keycodes | mac_key_names | unique_display
+}
+
+# The menu returns only the text picked, so no two rows may read the same.
+unique_display() {
+  awk 'BEGIN { FS = OFS = "\t" }
+  {
+    base = $1
+    for (n = 2; $1 in seen; n++) $1 = base " (" n ")"
+    seen[$1] = 1
+    print
+  }'
 }
 
 output_keybindings() {
@@ -668,6 +772,11 @@ dispatch_binding() {
   esac
 }
 
+# Tests load everything above this first `case` as the function library.
+case "${1:-}" in
+  # Read the sort before --print acts, whichever order they arrive in.
+  --print | -p) [[ ${2:-} == --sort=* ]] && set -- "$2" "$1" ;;
+esac
 case "${1:-}" in
   --sort=used) TALLY_SORT_MODE="used"; shift ;;
   --sort=priority) TALLY_SORT_MODE="priority"; shift ;;
@@ -682,7 +791,8 @@ else
     omarchy-menu-select 'Keybindings' -- --width 800 --height 500)
 
   if [[ -n $selection ]]; then
-    record=$(awk -F '\t' -v selection="$selection" '$1 == selection { print; exit }' <<<"$records")
+    # ENVIRON, not -v: awk would read backslashes in a -v value as escapes.
+    record=$(selection="$selection" awk -F '\t' '$1 == ENVIRON["selection"] { print; exit }' <<<"$records")
     dispatcher=$(cut -f2 <<<"$record")
     arg=$(cut -f3- <<<"$record")
 
