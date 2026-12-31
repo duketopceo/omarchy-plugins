@@ -53,16 +53,18 @@ done
 [[ "$INDEX" =~ ^[0-9]+$ ]] || exit 2
 [[ -x $COPYQ ]] || exit 1
 
-# CopyQ compares tags case-insensitively, so normalise here rather than letting
-# Tags and tags become two tags.
-TAG=$(printf '%s' "$TAG" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
-[[ -n $TAG ]] || exit 2
-# A tag reaches a Lua string literal, so keep it to a conservative alphabet and
-# never attempt to escape arbitrary input into the expression.
-[[ $TAG =~ ^[a-z0-9._+-]+$ ]] || {
-  echo "copyq-tag: tag may only contain a-z 0-9 . _ + -" >&2
-  exit 2
-}
+if [[ $ACTION != clear ]]; then
+  # CopyQ compares tags case-insensitively, so normalise here rather than letting
+  # Tags and tags become two tags.
+  TAG=$(printf '%s' "$TAG" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')
+  [[ -n $TAG ]] || exit 2
+  # A tag reaches a Lua string literal, so keep it to a conservative alphabet and
+  # never attempt to escape arbitrary input into the expression.
+  [[ $TAG =~ ^[a-z0-9._+-]+$ ]] || {
+    echo "copyq-tag: tag may only contain a-z 0-9 . _ + -" >&2
+    exit 2
+  }
+fi
 
 if [[ -n $FP ]]; then
   resolved=$(/usr/bin/python3 "$SCRIPT_DIR/copyq-locate.py" --tab "$TAB" --index "$INDEX" --fp "$FP") || {

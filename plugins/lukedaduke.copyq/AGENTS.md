@@ -27,7 +27,8 @@ next publish.** Make the change in the umbrella, then
 |---|---|
 | `manifest.json` | Plugin contract. `kinds: ["overlay"]`, `entryPoints.overlay` |
 | `Overlay.qml` | Picker UI (one centered window) |
-| `bin/copyq-list.py` | Pins + clipboard JSON; harvests key-shaped clips into hot vault; parallel image thumbs |
+| `Query.js` | Pure filter-query parser/matcher for the overlay (`tag:`, `pinned:`, `type:`, `hot:` + free text); ES5, node-tested |
+| `bin/copyq-list.py` | Pins + clipboard JSON; harvests key-shaped clips into hot vault; parallel image thumbs; carries CopyQ item `tags` |
 | `bin/copyq-locate.py` | Verify or re-locate a row by content fingerprint (`--fp`) |
 | `bin/copyq_fp.py` | FNV-1a32 text / sha256 image fingerprints, shared list↔act |
 | `bin/copyq_config.py` | `~/.config/lukedaduke.copyq/config.json` loader (defaults when absent) |
@@ -36,6 +37,7 @@ next publish.** Make the change in the umbrella, then
 | `bin/copyq-paste.py` | Sends the paste chord for the focused app; per-app overrides from `pasteApps` |
 | `bin/copyq-remove.sh` | Remove by index/tab (`--fp` verifies first), or drop vault entry via `--hot-id` |
 | `bin/copyq-pin.sh` | Pin clipboard row into the pins tab (`--pins-tab`, default `Pins`), or unpin |
+| `bin/copyq-tag.sh` | Add/remove/clear a CopyQ native item tag (`plugins.itemtags`) by index/tab, `--fp` verifies first |
 
 ## Runtime Contract
 
@@ -48,7 +50,13 @@ next publish.** Make the change in the umbrella, then
   `copyq show` from the overlay.
 - Clipboard tab is `&clipboard`; pins live in the configured tab (default `Pins`).
 - Row delete is always explicit (`Ctrl+Del` / `Shift+Backspace`) — typing can never delete.
-- Activate/remove/pin carry `--fp` fingerprints so clipboard churn cannot retarget an act.
+- Activate/remove/pin/tag carry `--fp` fingerprints so clipboard churn cannot retarget an act.
+- Tags are CopyQ native item tags (`plugins.itemtags`), never a sidecar store. Tag
+  names are normalised to `a-z 0-9 . _ + -` before reaching the Lua literal, both in
+  `bin/copyq-tag.sh` and in the overlay's `Ctrl+T` prompt.
+- Filter operators (`tag:`, `pinned:`, `type:`, `hot:`) live only in `Query.js`; the
+  overlay must not reimplement matching. A token that is not a valid operator stays
+  free text (see "Search operators" in `README.md`).
 - Paste never types the clip. `copyq paste` cannot synthesize a chord on Wayland, so
   `bin/copyq-paste.py` sends one instead. Default is Omarchy's `o.universal_paste`
   (Ctrl+V, Ctrl+Shift+V on the `terminal` tag). `wtype` turns every `\n` into Return

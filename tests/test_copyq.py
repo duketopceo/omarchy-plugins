@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 from pathlib import Path
@@ -26,6 +27,10 @@ PIN_HELPER = BIN / "copyq-pin.sh"
 LOCATE_HELPER = BIN / "copyq-locate.py"
 FP_HELPER = BIN / "copyq_fp.py"
 CONFIG_HELPER = BIN / "copyq_config.py"
+TAG_HELPER = BIN / "copyq-tag.sh"
+PLUGIN_DIR = ROOT / "plugins/lukedaduke.copyq"
+QUERY_JS = PLUGIN_DIR / "Query.js"
+OVERLAY_QML = PLUGIN_DIR / "Overlay.qml"
 
 
 @pytest.fixture()
@@ -1138,3 +1143,285 @@ def test_hot_vault_paste_keeps_compositor_env() -> None:
     head = src.rindex("subprocess.run", 0, idx)
     spawn = src[head: src.index(")", src.index("timeout=10", idx))]
     assert "env=ENV" not in spawn, spawn
+
+
+# --- tags and search operators ---------------------------------------------
+
+ROW_TAGGED = {"id": "tagged", "type": "text", "text": "build failed", "preview": "build failed", "tags": ["Review"]}
+ROW_PLAIN = {"id": "plain", "type": "text", "text": "lunch menu", "preview": "lunch menu"}
+ROW_IMAGE = {"id": "image", "type": "image", "text": "", "preview": "Image", "tags": []}
+ROW_PINNED = {"id": "pinned", "type": "text", "text": "keep me", "preview": "keep me", "pinned": True, "tags": []}
+ROW_HOT = {"id": "hot", "type": "text", "text": "", "preview": "sk-or…", "hotId": "abc123"}
+ROW_EMPTY = {"id": "empty", "type": "text", "text": "", "preview": ""}
+ROW_LONG = {
+    "id": "long",
+    "type": "text",
+    "text": "x" * 400 + " needle tail",
+    "preview": "x" * 160 + "…",
+}
+ROW_LITERAL = {"id": "literal", "type": "text", "text": "the tag: prefix is plain text", "preview": "the tag: prefix is plain text"}
+QUERY_ROWS = [ROW_TAGGED, ROW_PLAIN, ROW_IMAGE, ROW_PINNED, ROW_HOT, ROW_EMPTY, ROW_LONG, ROW_LITERAL]
+
+
+def _run_query_js(body: str, payload: dict | None = None):
+    if shutil.which("node") is None:
+        pytest.skip("node is required to exercise Query.js")
+    script = (
+        f"const Q = require({json.dumps(str(QUERY_JS))});\n"
+        "const data = JSON.parse(require('fs').readFileSync(0, 'utf8'));\n"
+        + body
+    )
+    proc = subprocess.run(
+        ["node", "-e", script],
+        input=json.dumps(payload or {}),
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(proc.stdout)
+
+
+def _matching_ids(flt: str) -> list[str]:
+    return _run_query_js(
+        "console.log(JSON.stringify("
+        "data.rows.filter(r => Q.matches(r, Q.parse(data.filter))).map(r => r.id)));",
+        {"rows": QUERY_ROWS, "filter": flt},
+    )
+
+
+def test_query_parses_operators_and_free_text() -> None:
+    got = _run_query_js(
+        "console.log(JSON.stringify(Q.parse('tag:Review tag:review pinned:yes type:image hot:0 stripe tail')));"
+    )
+    assert got == {
+        "ok": True,
+        "text": "stripe tail",
+        "tags": ["review"],
+        "pinned": True,
+        "type": "image",
+        "hot": False,
+        "operators": 5,
+    }
+
+
+@pytest.mark.parametrize(
+    ("raw", "text", "operators"),
+    [
+        ("tag:", "tag:", 0),
+        ("nonsense:thing", "nonsense:thing", 0),
+        ("pinned:maybe", "pinned:maybe", 0),
+        ("type:pdf", "type:pdf", 0),
+        ("hot:", "hot:", 0),
+        ("tag:review tag:", "tag:", 1),
+    ],
+)
+def test_query_invalid_tokens_stay_free_text(raw: str, text: str, operators: int) -> None:
+    """Half-typed or unknown operators must not blank the list mid-keystroke."""
+    got = _run_query_js(f"console.log(JSON.stringify(Q.parse({json.dumps(raw)})));")
+    assert got["text"] == text
+    assert got["operators"] == operators
+
+
+def test_query_filters_by_tag() -> None:
+    assert _matching_ids("tag:review") == ["tagged"]
+    assert _matching_ids("tag:Review") == ["tagged"]
+    assert _matching_ids("tag:review type:text") == ["tagged"]
+    assert _matching_ids("tag:missing") == []
+    # Every row here lacks the tag, including rows with no tags field at all.
+    assert _matching_ids("tag:") == ["literal"]
+    assert _matching_ids("tag:review pinned:true") == []
+    assert _matching_ids("tag:review type:image") == []
+
+
+def test_query_filters_by_type() -> None:
+    assert _matching_ids("type:image") == ["image"]
+    assert _matching_ids("type:empty") == ["empty"]
+    assert "image" not in _matching_ids("type:text")
+    assert "empty" not in _matching_ids("type:text")
+
+
+def test_query_filters_by_pin_and_hot() -> None:
+    assert _matching_ids("pinned:true") == ["pinned"]
+    assert "pinned" not in _matching_ids("pinned:false")
+    assert _matching_ids("hot:true") == ["hot"]
+    assert "hot" not in _matching_ids("hot:false")
+
+
+def test_query_free_text_searches_full_text_and_preview_hints() -> None:
+    # Past the 160-char preview, the full clip text still matches.
+    assert _matching_ids("needle") == ["long"]
+    # Legacy hints survive: "pin" finds the pinned row, "hot"/"api" the vault row.
+    assert "pinned" in _matching_ids("pin")
+    assert "hot" in _matching_ids("api")
+    # A clip whose text looks like an operator still matches as text.
+    assert "literal" in _matching_ids("tag:")
+    assert "literal" not in _matching_ids("tag:review type:image")
+
+
+def test_query_tags_text_renders_hash_names() -> None:
+    got = _run_query_js(
+        "console.log(JSON.stringify([Q.tagsText({tags:['Review','work']}), Q.tagsText({}), Q.tagsText({tags:[]})]));"
+    )
+    assert got == ["#review #work", "", ""]
+
+
+def _run_tag_helper(tmp_path: Path, *args: str, body: str | None = None) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+    log = tmp_path / "log.txt"
+    log.unlink(missing_ok=True)
+    fake = _write_fake_copyq(tmp_path, body if body is not None else f'echo "$@" >> "{log}"\n')
+    env = {**os.environ, "COPYQ_BIN": str(fake)}
+    proc = subprocess.run(
+        [str(TAG_HELPER), *args],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    lines = log.read_text().splitlines() if log.exists() else []
+    return proc, lines
+
+
+def _flat_log(tmp_path: Path, eval_stdout: str) -> tuple[Path, str]:
+    """Fake CopyQ whose eval calls are logged on one line each.
+
+    copyq-locate.py sends a multi-line Lua script, so raw `$@` logging would
+    split one call across many lines.
+    """
+    log = tmp_path / "log.txt"
+    body = f'''
+if [[ "$1" == "eval" ]]; then
+  printf '%s\\n' "$(printf '%s' "$*" | tr '\\n' ' ')" >> "{log}"
+  echo "{eval_stdout}"
+  exit 0
+fi
+exit 0
+'''
+    return log, body
+
+
+def _tag_expr(lines: list[str]) -> str:
+    assert len(lines) == 1, lines
+    assert lines[0].startswith("eval -- "), lines
+    return lines[0]
+
+
+def test_tag_helper_adds_native_item_tag(tmp_path: Path) -> None:
+    proc, lines = _run_tag_helper(tmp_path, "--tag", "Review", "--index", "2", "--tab", "&clipboard")
+    assert proc.returncode == 0, proc.stderr
+    expr = _tag_expr(lines)
+    assert 'plugins.itemtags.tag("review", 2)' in expr
+    assert 'tab("&clipboard");' in expr
+
+
+def test_tag_helper_removes_and_clears(tmp_path: Path) -> None:
+    proc, lines = _run_tag_helper(tmp_path, "--tag", "review", "--index", "2", "--remove")
+    assert proc.returncode == 0, proc.stderr
+    assert 'plugins.itemtags.untag("review", 2)' in _tag_expr(lines)
+
+    proc, lines = _run_tag_helper(tmp_path, "--index", "3", "--clear")
+    assert proc.returncode == 0, proc.stderr
+    assert "plugins.itemtags.clearTags(3)" in _tag_expr(lines)
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("--tag", "bad tag!", "--index", "0"),
+        ("--tag", "review", "--index", "abc"),
+        ("--tag", "review", "--index", "0", "--tab", 'bad"tab'),
+        ("--remove", "--index", "0"),
+        ("--index", "0", "--bogus"),
+    ],
+)
+def test_tag_helper_rejects_bad_input(tmp_path: Path, args: tuple[str, ...]) -> None:
+    proc, lines = _run_tag_helper(tmp_path, *args)
+    assert proc.returncode == 2
+    assert lines == []
+
+
+def test_tag_helper_missing_binary(tmp_path: Path) -> None:
+    env = {**os.environ, "COPYQ_BIN": str(tmp_path / "no-such-copyq")}
+    proc = subprocess.run(
+        [str(TAG_HELPER), "--tag", "review", "--index", "0"],
+        check=False,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 1
+
+
+def test_tag_helper_with_fp_retags_the_located_row(tmp_path: Path) -> None:
+    fp = _compute_fp("tag me")
+    log, body = _flat_log(tmp_path, "4")
+    proc, lines = _run_tag_helper(
+        tmp_path, "--tag", "review", "--index", "0", "--tab", "&clipboard", "--fp", fp, body=body
+    )
+    assert proc.returncode == 0, proc.stderr
+    # Locate evaluated first (echoing 4), then the tag lands on index 4.
+    assert len(lines) == 2, lines
+    assert 'plugins.itemtags.tag("review", 4)' in lines[1]
+    assert 'plugins.itemtags.tag("review", 0)' not in lines[1]
+
+
+def test_tag_helper_fp_not_found_refuses(tmp_path: Path) -> None:
+    _log, body = _flat_log(tmp_path, "-1")
+    proc, lines = _run_tag_helper(tmp_path, "--tag", "review", "--index", "0", "--fp", "tdeadbeef:9", body=body)
+    assert proc.returncode == 3
+    assert not any("itemtags" in line for line in lines)
+
+
+def test_list_passes_item_tags_through(list_mod, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(list_mod.os.path, "isfile", lambda _p: True)
+    monkeypatch.setattr(list_mod.os, "access", lambda _p, _m: True)
+    monkeypatch.setattr(list_mod.sys, "argv", ["copyq-list.py", "80"])
+    rows = [
+        {
+            "index": 0,
+            "tab": "&clipboard",
+            "pinned": False,
+            "type": "text",
+            "preview": "tagged clip",
+            "text": "tagged clip",
+            "previewPath": "",
+            "mime": "text/plain",
+            "tags": ["review", "work"],
+        },
+        {
+            "index": 1,
+            "tab": "&clipboard",
+            "pinned": False,
+            "type": "text",
+            "preview": "plain clip",
+            "text": "plain clip",
+            "previewPath": "",
+            "mime": "text/plain",
+            "tags": [],
+        },
+    ]
+    monkeypatch.setattr(list_mod, "_run", lambda *_a, **_k: _ok(_eval_payload(rows, clip_count=2)))
+    assert list_mod.main() == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["entries"][0]["tags"] == ["review", "work"]
+    assert payload["entries"][1]["tags"] == []
+    # The dump reads tags through CopyQ's own item-tags plugin.
+    assert "plugins.itemtags.tags" in list_mod._DUMP_SCRIPT
+
+
+def test_overlay_wires_query_module_and_tag_prompt() -> None:
+    src = OVERLAY_QML.read_text()
+    assert 'import "Query.js" as Query' in src
+    assert "return Query.matches(entry, root.query)" in src
+    assert "root.query = Query.parse(next)" in src
+    assert "tagsText: Query.tagsText(entry)" in src
+    assert 'readonly property string tagHelper: pluginDir + "/bin/copyq-tag.sh"' in src
+    assert "root.openTagPrompt()" in src
+    assert "Qt.Key_T" in src
+    assert "Ctrl+T tag" in src
+    # Matching lives only in Query.js, never duplicated in the overlay.
+    assert "hot key api " not in src
+
+
+def test_search_helper_is_gone() -> None:
+    """The unused Python twin of Query.js must not come back."""
+    assert not (BIN / "copyq-search.py").exists()
