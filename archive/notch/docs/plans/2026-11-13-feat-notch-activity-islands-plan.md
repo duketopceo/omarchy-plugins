@@ -7,10 +7,10 @@ superseded_by: docs/plans/2026-11-14-feat-island-plan.md
 ---
 
 > **Superseded** by the Island fresh build
-> ([`docs/plans/2026-11-14-feat-island-plan.md`](../../../docs/plans/2026-11-14-feat-island-plan.md)).
-> Never executed: the two-activity split it proposed lives only on the deleted
+> ([`docs/plans/2026-11-14-feat-island-plan.md`](../../../../docs/plans/2026-11-14-feat-island-plan.md)).
+> Never executed: the two-activity split it proposed lives only on the
 > `wip/notch-*` backup branches. Recovered here from
-> `wip/notch-island-parity-dirty` before those branches were removed, so the
+> `wip/notch-island-parity-dirty` ahead of those branches being removed, so the
 > archive holds every notch plan.
 
 # Add activity-focused island interactions to Notch
