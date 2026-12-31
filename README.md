@@ -44,18 +44,30 @@ required. See `.env.example`.
 |---|---|
 | `lukedaduke.fan` | RAM, CPU/GPU/NVMe temps, top processes, fan presets + custom curves |
 | `lukedaduke.standby` | OLED nightstand overlay: clock, weather, markets, red tint, caffeine |
+| `lukedaduke.copyq` | Omarchy clipboard overlay backed by stock CopyQ (theme-native picker) |
 | `lukedaduke.nexus` | Hardware topology radar: USB/BT/NVMe interconnect map |
 | `lukedaduke.power` | Battery status, charge graph, top consumers, power profiles |
+| `lukedaduke.lidguard` | Timed lid-close stay-awake so agents and VMs keep running with the lid shut |
 | `io.github.duketopceo.bumblebee` | Supply-chain exposure radar: packages and dev tools checked against a known-compromise catalog |
 | `io.github.duketopceo.numbat` | AI-agent activity radar: live agent list and findings from Perplexity's numbat monitor |
 | `io.github.duketopceo.pplx` | Quick-ask UI for the Perplexity Search API (`pplx` CLI, bring your own key) |
 | `io.github.duketopceo.neo` | **Local-only** BrowserOS neo sidecar status/control (hides when units absent; not published) |
+| `io.github.duketopceo.wordink` | WordInk dictation: mic state icon, click to dictate, mic picker, recent dictations, weekly usage (local `wordink` CLI) |
+| `io.github.duketopceo.hotkey-tally` | Counts how often each wrapped Hyprland binding is used (aggregate counts only, local) |
+| `io.github.duketopceo.island` | Top-center Island pill per screen: opens on hover, closes when the pointer leaves; time, date, settings card; hides under fullscreen; `island` IPC target |
 
 ### Retired
 
 `lukedaduke.connections`, `lukedaduke.ticker` and `lukedaduke.agents` are retired in favour of
 Omarchy's built-in `omarchy.bluetooth` / `omarchy.network`, `mohamedmansour.finance`, and
 `akitaonrails.ai-usagebar`. Their folders hold a final notice-only stub release.
+
+### Archived
+
+`io.github.duketopceo.notch` (the tabbed notch, v0.4.1 on `main`, v0.5.0 at tag
+`archive/notch-v0.5.0`) and the `island-v02` prototype live in [`archive/`](archive/README.md).
+They are not built, tested or installed. The replacement is the Island, planned in
+[`docs/plans/2026-11-14-feat-island-plan.md`](docs/plans/2026-11-14-feat-island-plan.md).
 
 ## Deploy / visibility
 
@@ -67,11 +79,16 @@ Each plugin is also published as its own installable repo (`manifest.json` at ro
 |---|---|
 | `lukedaduke.fan` | https://github.com/duketopceo/omarchy-fan |
 | `lukedaduke.standby` | https://github.com/duketopceo/omarchy-standby |
+| `lukedaduke.copyq` | https://github.com/duketopceo/omarchy-copyq |
 | `lukedaduke.nexus` | https://github.com/duketopceo/omarchy-nexus |
 | `lukedaduke.power` | https://github.com/duketopceo/omarchy-power |
+| `lukedaduke.lidguard` | https://github.com/duketopceo/omarchy-lidguard |
 | `io.github.duketopceo.bumblebee` | https://github.com/duketopceo/omarchy-bumblebee |
 | `io.github.duketopceo.numbat` | https://github.com/duketopceo/omarchy-numbat |
 | `io.github.duketopceo.pplx` | https://github.com/duketopceo/omarchy-pplx |
+| `io.github.duketopceo.wordink` | https://github.com/duketopceo/omarchy-wordink (not yet published) |
+| `io.github.duketopceo.hotkey-tally` | https://github.com/duketopceo/omarchy-hotkey-tally (not yet published) |
+| `io.github.duketopceo.island` | https://github.com/duketopceo/omarchy-island (not yet published) |
 
 `io.github.duketopceo.neo` is **local-only** (catalog `localOnly: true`) and is
 not published via `scripts/publish.sh`. Install it from this umbrella with
@@ -83,11 +100,19 @@ Install any published plugin with:
 omarchy plugin add https://github.com/duketopceo/omarchy-fan
 ```
 
+Until a mirror exists, install from this umbrella with `./scripts/install.sh --link` or `--copy` (covers the unpublished plugins).
+
 To list on the marketplace, submit the per-plugin repo at [plugins.omarchy.org/publish](https://plugins.omarchy.org/publish.html).
 
 This umbrella stays the authoring catalog — edit here, then `git subtree push --prefix=plugins/<id> <repo> main` to ship an update. Or install locally with `scripts/install.sh`.
 
 See [docs/UPSTREAM.md](docs/UPSTREAM.md).
+
+### CI and marketplace listings
+
+Umbrella [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs manifest and release gates on every PR, plus a **marketplace drift** job that compares `listingValidatedCommit` in [omacom/omarchy-plugin-marketplace](https://github.com/omacom/omarchy-plugin-marketplace) against each listed plugin’s default-branch HEAD. When they differ, the job fails and writes a step summary with a link to the [verify-plugin issue template](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml); promotion still requires maintainer **`approved-and-verified`**.
+
+Per-plugin public repos can call [`.github/workflows/standalone-plugin.yml`](.github/workflows/standalone-plugin.yml) (reusable `workflow_call`) to run the same root `manifest.json` checks without installing the `omarchy` CLI. Merge the umbrella workflow to `main` before standalone callers reference it.
 
 ## Docs
 

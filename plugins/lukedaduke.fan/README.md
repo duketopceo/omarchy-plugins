@@ -37,6 +37,17 @@ cd packaging/omarchy-fan-helper && yay -Bi .
 sudo systemctl enable --now omarchy-fan-daemon.service
 ```
 
+### Aurora 7.3 on M1 Max MacBookPro18,2
+
+The package includes an opt-in device-tree overlay for board `t6001-j316c`.
+To enable manual fan control on that board, add `lukedaduke-fan-control` as
+its own line in `/etc/omarchy-mac-boot/dtb-overlays.opt-in`, run
+`sudo update-m1n1`, and reboot. The helper reports read-only when the kernel
+or firmware refuses fan control. Verify that both fans respond after reboot.
+Other boards are unaffected by this overlay. If a kernel changes either fan
+node path, Omarchy may leave the board device tree unmodified, including other
+overlays. Check boot diagnostics and update this overlay before upgrading.
+
 Installing the package replaces a hand-installed
 `/etc/systemd/system/omarchy-fan-daemon.service` that ran the daemon from a
 user-owned plugin folder, and starts the packaged unit in its place.
@@ -44,8 +55,13 @@ user-owned plugin folder, and starts the packaged unit in its place.
 How it behaves:
 
 - The helper polls `$XDG_RUNTIME_DIR/omarchy-fan/current_fan_mode` (written by
-  `bin/omarchy-fan-set`) every 2 s and applies the silent auto curve, a fixed
+  `bin/omarchy-fan-set`) every 2 s and applies the auto curve, a fixed
   preset, or the custom curve. It only reads from the user runtime directory.
+  Auto ramps gradually, reaches full speed at 88°C, and does not guarantee a
+  specific temperature under sustained load. At 90°C or if all temperature
+  readings are lost, the helper requests maximum speed immediately. On modern
+  macsmc kernels it also requires a readable chip sensor, and keeps the
+  override active until temperatures recover to 85°C.
 - Fixed presets (low/med/high) need a live shell: the panel writes
   `$XDG_RUNTIME_DIR/omarchy-fan/heartbeat` every 30 s (no process spawn), and a
   preset older than 120 s without a heartbeat falls back to the auto curve.
