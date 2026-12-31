@@ -559,6 +559,22 @@ fi
     assert secret not in log.read_text().splitlines()[0]
 
 
+def test_activate_hot_id_reports_paste_helper_timeout(
+    hot_mod, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def fake_run(argv, **kwargs):
+        if str(argv[-1]).endswith("copyq-paste.py"):
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return subprocess.CompletedProcess(argv, 1 if argv[-1] == "paste" else 0)
+
+    monkeypatch.setattr(hot_mod, "get_secret", lambda _: "sk-" + "f" * 40)
+    monkeypatch.setattr(hot_mod, "COPYQ", sys.executable)
+    monkeypatch.setattr(hot_mod, "_copyq_stdin", lambda *_: subprocess.CompletedProcess([], 0))
+    monkeypatch.setattr(hot_mod.subprocess, "run", fake_run)
+    assert hot_mod.activate("any", paste=True) == 0
+    assert "could not send the paste chord" in capsys.readouterr().err
+
+
 def test_remove_hot_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.syspath_prepend(str(BIN))
@@ -1120,5 +1136,5 @@ def test_hot_vault_paste_keeps_compositor_env() -> None:
     # The chord spawn is the call whose argv names the helper.
     idx = src.index('str(Path(__file__).with_name("copyq-paste.py"))')
     head = src.rindex("subprocess.run", 0, idx)
-    spawn = src[head: src.index(")", src.index("timeout=5", idx))]
+    spawn = src[head: src.index(")", src.index("timeout=10", idx))]
     assert "env=ENV" not in spawn, spawn
