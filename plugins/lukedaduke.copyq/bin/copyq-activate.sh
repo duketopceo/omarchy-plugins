@@ -71,11 +71,12 @@ fi
 if [[ $MODE == paste ]]; then
   # Give the overlay a beat to dismiss so the previous window regains focus.
   sleep 0.08
-  # Best-effort paste; some surfaces ignore copyq paste — fall back to
-  # wtype typing the clipboard contents before giving up.
+  # Wayland cannot synthesize a paste key from a client, so `copyq paste`
+  # usually fails with exit 4. copyq-paste.py then sends the right chord for
+  # the focused app: Omarchy's universal paste, or a per-app override.
+  # NEVER fall back to `wtype` here: it turns every "\n" in a multi-line clip
+  # into a Return keypress, which submits the clip line by line.
   if ! run_copyq paste 2>/dev/null; then
-    if [[ -x /usr/bin/wtype && -x /usr/bin/wl-paste ]]; then
-      wl-paste 2>/dev/null | /usr/bin/wtype -d 3 - 2>/dev/null || true
-    fi
+    /usr/bin/python3 "$SCRIPT_DIR/copyq-paste.py" >/dev/null 2>&1 || true
   fi
 fi
