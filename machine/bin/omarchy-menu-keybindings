@@ -148,7 +148,8 @@ parse_keycodes() {
 build_lua_bind_cache() {
   local modmask description key dispatcher arg cache_key
 
-  omarchy-cmd-present lua || return 0
+  # A set scanned without Lua lacks its dispatch data: show it, do not cache it.
+  omarchy-cmd-present lua || return 1
 
   while IFS=$'\t' read -r modmask description key dispatcher arg; do
     [[ -z $modmask || -z $description || -z $key ]] && continue

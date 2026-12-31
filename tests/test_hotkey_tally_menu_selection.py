@@ -30,7 +30,7 @@ class Menu:
         stubs = {
             "hyprctl": 'case $1 in binds) cat "$T/binds" ;; dispatch) printf "%s\\n" "${@:2}" >>"$T/dispatched"; echo ok ;; esac',
             "omarchy-menu-select": 'awk -v want="$(cat "$T/pick")" \'NR == want\'',
-            "omarchy-cmd-present": 'command -v "$1" >/dev/null',
+            "omarchy-cmd-present": '[[ $1 == lua && -e $T/no-lua ]] && exit 1; command -v "$1" >/dev/null',
             "xkbcli": "true",
         }
         for name, body in stubs.items():
@@ -110,6 +110,17 @@ def test_unfinished_lua_scan_is_shown_but_not_cached(tmp_path, config):
 def test_finished_lua_scan_is_cached(tmp_path):
     menu = Menu(tmp_path, bind("A", "Alpha", "a"), "for _, m in ipairs(hl.get_monitors()) do end")
     assert any("Alpha" in row for row in menu.rows())
+    assert len(menu.cached()) == 1
+
+
+def test_missing_lua_is_shown_but_not_cached_until_it_is_installed(tmp_path):
+    config = 'hl.bind("SUPER + A", hl.dsp.exec_cmd("run-alpha"), { description = "Alpha" })'
+    menu = Menu(tmp_path, bind("A", "Alpha", "7", "__lua"), config)
+    (tmp_path / "no-lua").touch()
+    assert any("Alpha" in row for row in menu.rows())
+    assert menu.cached() == []
+    (tmp_path / "no-lua").unlink()
+    assert "run-alpha" in menu.select("Alpha")
     assert len(menu.cached()) == 1
 
 

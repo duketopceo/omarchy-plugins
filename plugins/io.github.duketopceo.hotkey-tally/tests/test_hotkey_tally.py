@@ -153,7 +153,7 @@ def test_machine_menu_joins_keycode_before_rendering(tally, capsys, tmp_path, mo
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     run(tally, capsys, "record", "--key", "SUPER + code:12", "--label", "Switch to workspace 3")
     menu = Path(__file__).resolve().parents[3] / "machine/bin/omarchy-menu-keybindings"
-    script = menu.read_text().split('\ncase "${1:-}" in', 1)[0]
+    script, _ = menu.read_text().split('\ncase "${1:-}" in', 1)
     script += '''
 HOTKEY_TALLY_BIN="$1"
 build_lua_bind_cache() { :; }
@@ -169,7 +169,7 @@ output_binding_records
 
 def test_machine_menu_survives_missing_tracker():
     menu = Path(__file__).resolve().parents[3] / "machine/bin/omarchy-menu-keybindings"
-    script = menu.read_text().split('\ncase "${1:-}" in', 1)[0]
+    script, _ = menu.read_text().split('\ncase "${1:-}" in', 1)
     script += '\nHOTKEY_TALLY_BIN=/does-not-exist\nprintf "SUPER + B → BrowserOS\\texec\\tcommand\\n" | tally_annotate\n'
     result = subprocess.run(["bash", "-c", script], check=True, capture_output=True, text=True)
     assert result.stdout == "SUPER + B → BrowserOS\texec\tcommand\n"
@@ -199,7 +199,7 @@ tally.bind("SUPER + T", "App", {launch = "app", focus = "app"})
 
 def test_machine_menu_resolves_current_lua_dispatcher():
     menu = Path(__file__).resolve().parents[3] / "machine/bin/omarchy-menu-keybindings"
-    script = menu.read_text().split('\ncase "${1:-}" in', 1)[0]
+    script, _ = menu.read_text().split('\ncase "${1:-}" in', 1)
     script += '''
 hyprctl() { printf 'bind\\n\\tmodmask: 64\\n\\tkey: B\\n\\tkeycode: 0\\n\\tdescription: BrowserOS\\n\\tdispatcher: HL.Dispatcher(exec_cmd)\\n\\targ: 207\\n'; }
 LUA_BIND_DISPATCHER_MAP["64,BrowserOS,B"]=exec

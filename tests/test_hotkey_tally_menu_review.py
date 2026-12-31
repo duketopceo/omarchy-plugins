@@ -1,5 +1,7 @@
 """Regression coverage for the machine keybinding menu's record boundaries."""
 
+import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -8,9 +10,15 @@ MENU = Path(__file__).resolve().parents[1] / "machine/bin/omarchy-menu-keybindin
 
 
 def run_functions(commands: str) -> str:
-    functions = MENU.read_text().split('\ncase "${1:-}" in', 1)[0]
+    functions, _ = MENU.read_text().split('\ncase "${1:-}" in', 1)
     result = subprocess.run(["bash", "-c", functions + "\n" + commands], check=True, text=True, capture_output=True)
     return result.stdout
+
+
+def test_menu_tests_cannot_reach_the_desktop():
+    for command in ("omarchy-menu-select", "omarchy-shell", "hyprctl"):
+        assert "menu-sandbox" in shutil.which(command)
+    assert "menu-sandbox" in os.environ["HOME"] and "menu-sandbox" in os.environ["XDG_CACHE_HOME"]
 
 
 def test_translate_only_display_not_command():

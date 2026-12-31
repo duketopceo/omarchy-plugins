@@ -1,4 +1,4 @@
-"""A live binding Hyprland reports without a key still finds its count."""
+"""A record is never guessed onto a binding Hyprland reports without a key."""
 
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
@@ -30,30 +30,14 @@ def record(module, key, label):
     module._append({"ts": 1, "id": module.binding_id(label, key), "key": key, "label": label})
 
 
-def test_one_matching_record_supplies_the_missing_key(tally, monkeypatch):
+def test_a_stale_record_is_not_given_to_a_changed_binding(tally, monkeypatch):
+    """SUPER+T was moved to SUPER+Y and Hyprland does not report the new key."""
     record(tally, "SUPER + T", "Terminal")
-    assert live(tally, monkeypatch, (64, "", "Terminal")) == {("SUPER + T", "Terminal"): 1}
-
-
-def test_other_modifiers_do_not_match(tally, monkeypatch):
-    record(tally, "SUPER + SHIFT + T", "Terminal")
     rows = live(tally, monkeypatch, (64, "", "Terminal"))
-    assert rows[("SUPER", "Terminal")] is None
+    assert rows == {("SUPER", "Terminal"): None, ("SUPER + T", "Terminal (gone)"): 1}
 
 
-def test_two_recorded_keys_are_ambiguous(tally, monkeypatch):
+def test_a_reported_new_key_starts_without_the_old_count(tally, monkeypatch):
     record(tally, "SUPER + T", "Terminal")
-    record(tally, "SUPER + Y", "Terminal")
-    assert live(tally, monkeypatch, (64, "", "Terminal"))[("SUPER", "Terminal")] is None
-
-
-def test_a_key_owned_by_another_binding_is_not_borrowed(tally, monkeypatch):
-    record(tally, "SUPER + T", "Terminal")
-    rows = live(tally, monkeypatch, (64, "T", "Terminal"), (64, "", "Terminal"))
-    assert rows == {("SUPER + T", "Terminal"): 1, ("SUPER", "Terminal"): None}
-
-
-def test_two_keyless_bindings_are_ambiguous(tally, monkeypatch):
-    record(tally, "SUPER + T", "Terminal")
-    rows = live(tally, monkeypatch, (64, "", "Terminal"), (64, "", "Terminal"))
-    assert rows[("SUPER", "Terminal")] is None
+    rows = live(tally, monkeypatch, (64, "Y", "Terminal"))
+    assert rows == {("SUPER + Y", "Terminal"): None, ("SUPER + T", "Terminal (gone)"): 1}
