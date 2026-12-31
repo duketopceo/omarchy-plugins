@@ -149,12 +149,11 @@ Item {
         onStopped: dot.opacity = 1
       }
     }
-    Txt {
+    Icon {
       visible: mark.status === "done"
       anchors.centerIn: parent
-      icon: true
-      width: implicitWidth
-      text: Glyphs.GLYPHS.check
+      glyph: Glyphs.GLYPHS.check
+      size: Commons.Style.font.body
     }
   }
 

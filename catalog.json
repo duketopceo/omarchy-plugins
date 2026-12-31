@@ -23,7 +23,7 @@
     {
       "id": "lukedaduke.copyq",
       "path": "plugins/lukedaduke.copyq",
-      "version": "0.4.1",
+      "version": "0.5.0",
       "kinds": [
         "overlay"
       ],
@@ -89,7 +89,7 @@
     {
       "id": "lukedaduke.lidguard",
       "path": "plugins/lukedaduke.lidguard",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "kinds": [
         "bar-widget"
       ],
@@ -125,9 +125,10 @@
     {
       "id": "io.github.duketopceo.island",
       "path": "plugins/io.github.duketopceo.island",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "kinds": [
-        "panel"
+        "service",
+        "bar-widget"
       ],
       "repo": "https://github.com/duketopceo/omarchy-island"
     }

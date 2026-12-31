@@ -59,3 +59,52 @@ def test_pick_none_qualify_or_bad_input():
     assert js("pick", [], BLACK) is None
     assert js("pick", None, BLACK) is None
     assert js("pick", "red", BLACK) is None
+
+
+def dimmed(colour, alpha):
+    """The colour under a black overlay of this alpha."""
+    return c(*(colour[k] * (1 - alpha) for k in "rgb"))
+
+
+def test_wash_dim_brings_white_text_on_bright_yellow_to_aa():
+    yellow = c(1, 0.92, 0.1)
+    alpha = js("washDim", yellow, WHITE)
+    assert 0 < alpha < 1
+    assert js("contrast", dimmed(yellow, alpha), WHITE) >= 4.5
+    # the smallest dim that does it, not a blackout
+    assert js("contrast", dimmed(yellow, alpha), WHITE) < 4.6
+
+
+def test_wash_dim_is_zero_when_text_already_reads():
+    assert js("washDim", c(32 / 255, 32 / 255, 64 / 255), WHITE) == 0
+
+
+def test_wash_dim_says_so_when_a_dark_overlay_cannot_help_dark_text():
+    assert js("washDim", c(0.2, 0.2, 0.2), BLACK) == -1
+    # white surface, grey ink, black art at the wash's top alpha
+    assert js("washDim", c(0.74, 0.74, 0.74), c(0.4, 0.4, 0.4)) == -1
+
+
+def test_wash_dim_protects_the_dimmer_of_two_inks():
+    surface, text, caption = c(0.1, 0.1, 0.1), c(0.9, 0.9, 0.9), c(0.6, 0.6, 0.6)
+    washed = c(*(surface[k] * 0.74 + 0.26 for k in "rgb"))
+    assert js("washDim", washed, text) == 0
+    alpha = js("washDim", washed, [text, caption])
+    assert 0 < alpha < 1
+    assert js("contrast", dimmed(washed, alpha), caption) >= 4.5
+
+
+def test_behind_composites_glass_over_the_worst_backdrop():
+    assert js("behind", BLACK, 0.78, WHITE)["r"] == pytest.approx(0.22)
+    assert js("behind", WHITE, 0.78, BLACK)["r"] == pytest.approx(0.78)
+    assert js("behind", c(0.3, 0.3, 0.3), 1, WHITE)["r"] == pytest.approx(0.3)
+
+
+def test_wash_dim_covers_the_weak_end_of_the_gradient():
+    # Grey glass at alpha 0.78 under black art: the top stop reads, the bottom does not.
+    glass = 0.4 * 0.78 + 0.22
+    top, bottom = ({k: glass * (1 - a) for k in "rgb"} for a in (0.26, 0.06))
+    assert js("washDim", top, WHITE) == 0
+    dim = js("washDimStops", [top, bottom], WHITE)
+    assert dim > 0
+    assert js("contrast", {k: v * (1 - dim) for k, v in bottom.items()}, WHITE) >= 4.5

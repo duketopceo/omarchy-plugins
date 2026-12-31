@@ -170,10 +170,30 @@
       "export": "not applicable"
     },
     {
+      "id": "island_clipboard",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "the three newest text clips on the Island's Home page, and copying one back",
+      "egress": "none; runs the owner's lukedaduke.copyq plugin helpers (copyq-list.py, copyq-activate.sh), which read CopyQ locally, and one direct local copyq eval that returns only which rows are marked hidden; API-key shaped clips stay in that plugin's hot vault and never reach the Island",
+      "retention": "in memory only; read once shortly after load, each time the card opens or closes, and after a copy-back, with no polling; nothing written to disk by the Island",
+      "pause": true,
+      "delete": "turn the Clipboard setting off; CopyQ owns the history and its own deletion",
+      "export": "not applicable"
+    },
+    {
+      "id": "island_digest",
+      "owner": "io.github.duketopceo.island",
+      "purpose": "opt-in AI digest of the Island inbox and today's calendar on the Digest page",
+      "egress": "OpenRouter chat completions, only when the owner turns AI digest on and makes a digest (or a chosen schedule runs): the newest 30 inbox items (the notification title, or the app name when there is none, up to 60 characters, plus up to the first 80 characters of the body; excluded apps left out) and today's event titles (up to 80 characters) and times, with links, 4-10 digit codes and key-shaped strings replaced before those limits are applied (the calendar helper already holds a title to 200 characters); one GET of OpenRouter's public model price list per digest; the key is read from omaseal at call time and sent only in the Authorization header",
+      "retention": "the digest text in memory only; the day's spend total (date and dollars, no content) and an empty lock file in the Island's state directory (0700, files 0600); OpenRouter's own retention applies to what was sent",
+      "pause": true,
+      "delete": "turn AI digest off; delete ~/.local/state/omarchy/island/digest-spend.json",
+      "export": "not applicable"
+    },
+    {
       "id": "island_notifications",
       "owner": "io.github.duketopceo.island",
       "purpose": "opt-in notification inbox: when the owner turns the Island inbox on and disables omarchy.notifications through Omarchy, the Island receives desktop notifications, shows a banner and keeps them in the Inbox page with focus mode and a digest of held ones",
-      "egress": "none; notification text is stored and shown as plain text on this machine only, never put in a command line, and digests are built locally from counts, app names and titles",
+      "egress": "none by default; notification text is stored and shown as plain text on this machine only, never put in a command line, and focus-mode digests are built locally from counts, app names and titles; only when the owner turns on AI digest does a redacted excerpt go to OpenRouter (see island_digest)",
       "retention": "at most 100 inbox entries and 100 held entries in the Island's own state file (directory 0700, file 0600, written by temporary file and rename), plus the manual focus flag; the oldest entry is dropped first; the Island never enables or disables Omarchy's notification service",
       "pause": true,
       "delete": "Clear all or Dismiss on the Inbox page, turn the inbox setting off (the server stops, the file stays until cleared), or delete the island inbox state file",
