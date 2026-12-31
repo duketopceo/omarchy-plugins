@@ -52,6 +52,7 @@ units.
 # from duketopceo/omarchy-plugins
 ./scripts/install.sh --copy
 # or develop with --link from a dedicated worktree
+omarchy plugin enable io.github.duketopceo.neo
 ```
 
 MIT — see [LICENSE](LICENSE).

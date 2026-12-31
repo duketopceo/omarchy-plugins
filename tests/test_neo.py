@@ -3,8 +3,11 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import shutil
 import subprocess
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 PROBE = ROOT / "plugins/io.github.duketopceo.neo/bin/probe_neo.py"
@@ -340,3 +343,44 @@ def test_panel_hides_on_absent_sidecar_and_reads_endpoint():
     assert "property string endpoint: \"\"" in panel
     assert "caps.sidecar === false" in panel
     assert "statusTimer.stop()" in panel
+
+
+def _qml_function(source: str, name: str) -> str:
+    start = source.index(f"function {name}(")
+    return source[start:source.index("\n  }\n", start) + len("\n  }\n")]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+def test_panel_clears_status_and_closes_when_the_sidecar_disappears():
+    panel = (ROOT / "plugins/io.github.duketopceo.neo/Panel.qml").read_text()
+    functions = "".join(
+        _qml_function(panel, name)
+        for name in ("clearStatus", "applyStatus")
+        if f"function {name}(" in panel
+    )
+    js = """
+    const root = {
+      sidecarPresent: true, statusKnown: true, units: {chromium: {active: true}},
+      ports: {mcp: true}, mcpUp: true, mcpName: "claw", mcpVersion: "1", tabs: 3,
+      endpoint: "http://127.0.0.1:9211/mcp", lastError: "old", closed: 0,
+      close() { this.closed++ }, clearStatus: () => clearStatus()
+    }
+    const statusTimer = { running: true, stop() { this.running = false } }
+    """ + functions + """
+    applyStatus({capabilities: {sidecar: false}})
+    root.running = statusTimer.running
+    console.log(JSON.stringify(root))
+    """
+    state = json.loads(subprocess.run(
+        ["node", "-e", js], check=True, capture_output=True, text=True).stdout)
+    assert state["closed"] == 1 and state["running"] is False
+    assert state["sidecarPresent"] is False and state["statusKnown"] is False
+    assert state["units"] == {} and state["ports"] == {} and state["mcpUp"] is False
+    assert state["mcpName"] == state["mcpVersion"] == state["endpoint"] == state["lastError"] == ""
+    assert state["tabs"] == -1
+
+
+def test_readme_install_steps_enable_the_widget():
+    readme = (ROOT / "plugins/io.github.duketopceo.neo/README.md").read_text()
+    install = readme.split("## Install", 1)[1]
+    assert "omarchy plugin enable io.github.duketopceo.neo" in install

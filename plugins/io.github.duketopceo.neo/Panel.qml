@@ -98,13 +98,27 @@ Panel {
     ctrlDeadline.restart()
   }
 
+  function clearStatus() {
+    root.statusKnown = false
+    root.units = ({})
+    root.ports = ({})
+    root.mcpUp = false
+    root.mcpName = ""
+    root.mcpVersion = ""
+    root.tabs = -1
+    root.endpoint = ""
+    root.lastError = ""
+  }
+
   function applyStatus(data) {
     if (!data || typeof data !== "object") return
     var caps = data.capabilities
     if (caps && typeof caps === "object" && caps.sidecar === false) {
       root.sidecarPresent = false
-      root.statusKnown = true
+      root.clearStatus()
       statusTimer.stop()
+      // The dropdown is its own window: hiding the bar glyph leaves it open.
+      root.close()
       return
     }
     if (caps && typeof caps === "object" && caps.sidecar === true) {
