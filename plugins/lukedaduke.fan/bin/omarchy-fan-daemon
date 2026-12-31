@@ -259,6 +259,19 @@ def _never_driven(target: Path) -> bool:
         return False
 
 
+def _fanless(hwmon: Path) -> bool:
+    """A readable driver directory with no fan attribute at all (MacBook Air).
+
+    No helper version can have driven a fan that does not exist. Fans that are
+    reported but have lost their targets still count as unconfirmed.
+    """
+    try:
+        names = os.listdir(hwmon)
+    except OSError:
+        return False
+    return "name" in names and not any(name.startswith("fan") for name in names)
+
+
 def _reads(path: Path, expected: str) -> bool:
     try:
         return path.read_text().strip() == expected
@@ -297,7 +310,8 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     if param.is_file():
         results.append(_write_attr(param, "N"))
         results.append(_reads(param, "N"))
-    return bool(targets) and all(results)
+    fanless = hwmon is not None and not nodes and _fanless(hwmon)
+    return (bool(targets) or fanless) and all(results)
 
 
 def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:

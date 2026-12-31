@@ -10,6 +10,8 @@ import time
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 FAN_DIR = ROOT / "plugins/lukedaduke.fan"
 STATS = FAN_DIR / "bin/system_monitor_stats.py"
@@ -1074,3 +1076,34 @@ def test_partial_cpu_sample_keeps_other_core_history() -> None:
     stats._update_core_history(state, [{"core": 0, "percent": 10}, {"core": 1, "percent": 20}])
     stats._update_core_history(state, [{"core": 0, "percent": 30}])
     assert list(state["core_history"]["1"]) == [20]
+
+
+@pytest.mark.parametrize("fan_control", ["N", "Y"])
+def test_handback_succeeds_on_a_fanless_mac(tmp_path: Path, fan_control: str) -> None:
+    """MacBook Air: macsmc_hwmon and its parameter exist, no fan attribute does.
+
+    Failing here would block every suspend."""
+    daemon = load_daemon("fan_fanless")
+    hwmon = make_macsmc(tmp_path, fan_control=fan_control)
+    for path in hwmon.glob("fan*"):
+        path.unlink()
+    assert daemon.main(["handback", "--root", str(tmp_path)]) == 0
+    assert fan_control_param(tmp_path) == "N"
+
+
+def test_fanless_handback_still_requires_control_to_be_dropped(tmp_path: Path, monkeypatch) -> None:
+    daemon = load_daemon("fan_fanless_param_stuck")
+    hwmon = make_macsmc(tmp_path, fan_control="Y")
+    for path in hwmon.glob("fan*"):
+        path.unlink()
+    monkeypatch.setattr(daemon, "_write_attr", lambda path, value: False)
+    assert daemon.hand_back("macsmc", hwmon, tmp_path) is False
+
+
+def test_handback_stays_closed_when_the_device_tree_lists_fans(tmp_path: Path) -> None:
+    daemon = load_daemon("fan_nodes_without_attributes")
+    hwmon = make_macsmc(tmp_path)
+    for path in hwmon.glob("fan*"):
+        path.unlink()
+    (hwmon / "device/of_node/fan-0").mkdir(parents=True)
+    assert daemon.hand_back("macsmc", hwmon, tmp_path) is False
