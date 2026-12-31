@@ -107,8 +107,10 @@ Panel {
       statusTimer.stop()
       return
     }
-    if (caps && typeof caps === "object" && caps.sidecar === true)
+    if (caps && typeof caps === "object" && caps.sidecar === true) {
       root.sidecarPresent = true
+      if (!statusTimer.running) statusTimer.start()
+    }
     var u = data.units
     if (u && typeof u === "object" && !Array.isArray(u)) root.units = u
     var p = data.ports
@@ -436,6 +438,7 @@ Panel {
               color: mCopy.containsMouse ? root.fillFor(root.accent, 0.12) : "transparent"
               border.color: root.fillFor(root.accent, 0.5)
               anchors.verticalCenter: parent.verticalCenter
+              opacity: root.endpoint === "" ? 0.5 : 1.0
 
               Text {
                 id: copyText
@@ -450,6 +453,7 @@ Panel {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                enabled: root.endpoint !== ""
                 onClicked: Quickshell.execDetached(
                   ["/usr/bin/wl-copy", "--", root.endpoint])
               }
