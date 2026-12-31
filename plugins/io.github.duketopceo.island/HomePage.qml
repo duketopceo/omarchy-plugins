@@ -2,6 +2,7 @@ import QtQuick 6.11
 import qs.Commons as Commons
 import "Activity.js" as Activity
 import "Dnd.js" as Dnd
+import "Edge.js" as Edge
 import "Glyphs.js" as Glyphs
 import "Home.js" as Home
 import "Motion.js" as Motion
@@ -105,10 +106,39 @@ Item {
   // so a band appearing while the card is open waits for the next commit
   // instead of pushing the quick-action row out of the card.
   property bool bandCommitted: false
+  // The Clipboard section (0.8.0 U5) is committed the same way: the number of
+  // rows is fixed at the last commit, so extra clips wait for the next open or
+  // page change. Updates within that room, removals included, apply at once.
+  property var clipRows: []
+  property int clipCap: 0
+  readonly property int clipRowH: Commons.Style.space(28)
+  function clipHeight(rows) { return rows.length > 0 ? page.gap + page.rowH + rows.length * page.clipRowH : 0 }
   function heightFor(n) {
     page.bandCommitted = page.composed.tiles.length > 0
+    page.clipRows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
+    page.clipCap = page.clipRows.length
     var tiles = page.bandCommitted ? page.gap + page.blockH : 0
-    return header.implicitHeight + page.gap + page.blockH + tiles + n * (page.rowH + page.gap) + page.gap + page.rowH
+    return header.implicitHeight + page.gap + page.blockH + tiles + page.clipHeight(page.clipRows)
+      + n * (page.rowH + page.gap) + page.gap + page.rowH
+  }
+  // The clip whose copy-back just answered, and the line its row shows.
+  property string copiedFp: ""
+  property string copiedText: ""
+  Timer { id: copiedReset; interval: 1200; onTriggered: page.copiedFp = "" }
+  Connections {
+    target: page.island
+    // Adopt fresh rows up to the committed room, so removed clips leave at once
+    // and indices and fingerprints never go stale after a copy or while open.
+    function onClipboardRowsChanged() {
+      var rows = page.island && page.island.clipboardRows ? page.island.clipboardRows : []
+      page.clipRows = rows.slice(0, page.clipCap)
+    }
+    function onClipCopyChanged() {
+      var c = page.island.clipCopy
+      page.copiedFp = c.fp
+      page.copiedText = c.ok === true ? "Copied" : (c.stale === true ? "Changed, not copied" : "Couldn't copy")
+      copiedReset.restart()
+    }
   }
 
   component Label: Txt {}
@@ -192,7 +222,7 @@ Item {
       readonly property var wx: page.island ? page.island.weather : null
       readonly property int upcoming: page.island && page.island.agenda ? page.island.agenda.length : 0
       Label {
-        kind: "display"
+        kind: "largeTitle"
         text: parent.wx ? parent.wx.temp : (parent.upcoming > 0 ? String(parent.upcoming) : "Clear")
       }
       Label {
@@ -283,6 +313,16 @@ Item {
       width: parent.width
       height: page.blockH
       strong: true
+
+      // The album art's wash behind a media hero.
+      ArtWash {
+        anchors.fill: parent
+        radius: hero.radius
+        source: page.composed.hero.kind === "media" ? String(page.composed.hero.activity.art || "") : ""
+        surface: Qt.tint(Commons.Color.popups.background, hero.color)
+        shown: page.composed.hero.kind === "media"
+        surfaceAlpha: Edge.surfaceAlpha(page.island && page.island.settings ? page.island.settings.glass === true : false, false)
+      }
 
       HoverButton {
         anchors.fill: parent
@@ -441,6 +481,54 @@ Item {
       }
     }
 
+    // ---- clipboard (0.8.0 U5): the three newest text clips from CopyQ ----
+    Section {
+      id: clipSection
+      visible: page.clipRows.length > 0
+      width: parent.width
+      HoverButton {
+        width: parent.width
+        height: page.rowH
+        hint: "Open clipboard history"
+        onClicked: if (page.island) page.island.openClipboard()
+        Label {
+          kind: "headline"
+          anchors.left: parent.left
+          anchors.leftMargin: clipSection.inset
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Clipboard"
+        }
+        Caption {
+          anchors.right: parent.right
+          anchors.rightMargin: clipSection.inset
+          anchors.verticalCenter: parent.verticalCenter
+          text: "Open"
+        }
+      }
+      Repeater {
+        model: page.clipRows
+        HoverButton {
+          required property var modelData
+          width: clipSection.width
+          height: page.clipRowH
+          hint: "Copy again"
+          onClicked: {
+            if (!page.island) return
+            page.island.copyClip(modelData)
+          }
+          Caption {
+            anchors.left: parent.left
+            anchors.leftMargin: clipSection.inset
+            anchors.right: parent.right
+            anchors.rightMargin: clipSection.inset
+            anchors.verticalCenter: parent.verticalCenter
+            muted: page.copiedFp !== modelData.fp
+            text: page.copiedFp === modelData.fp ? page.copiedText : modelData.label
+          }
+        }
+      }
+    }
+
     Repeater {
       model: page.rowIds.slice(0, page.maxRows)
 
@@ -458,7 +546,8 @@ Item {
 
       ActivityButton {
         visible: page.island !== null && page.island.dndAvailable === true
-        label: Dnd.GLYPH + "  Do Not Disturb"
+        glyph: Dnd.GLYPH
+        label: "Do Not Disturb"
         hint: page.island !== null && page.island.dndOn === true ? "Turn off Do Not Disturb" : "Turn on Do Not Disturb"
         emphasized: page.island !== null && page.island.dndOn === true
         onClicked: page.island.toggleDnd()

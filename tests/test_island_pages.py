@@ -85,7 +85,7 @@ def test_normalize_aliases_and_unknowns():
 
 def test_label_for_each_page():
     labels = js("P.PAGE_IDS.map(P.label)")
-    assert labels == ["Home", "Music", "Agents", "System", "More", "Shots", "Messages", "Dayflow", "Shelf", "Inbox", "Settings"]
+    assert labels == ["Home", "Music", "Agents", "System", "More", "Shots", "Messages", "Dayflow", "Shelf", "Inbox", "Digest", "Settings"]
 
 
 def test_reachable_falls_back_to_home():

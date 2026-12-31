@@ -28,15 +28,15 @@ def js(v):
 
 
 def test_constants():
-    c = run("[Presentation.EAR_MIN,Presentation.EAR_MAX,Presentation.BUBBLE_GAP,Presentation.DOT_SIZE,"
+    c = run("[Presentation.EAR_MIN,Presentation.EAR_MAX,Presentation.DOT_SIZE,"
             "Presentation.DOT_GAP,Presentation.DOT_SLOT,Presentation.ALERT_W,Presentation.ALERT_H]")
-    assert c == [56, 120, 6, 8, 4, 26, 360, 76]
+    assert c == [56, 120, 8, 4, 26, 360, 76]
 
 
 @pytest.mark.parametrize("has,mode,want", [
-    (True, "compact", "notch"), (True, "split", "notch"),
+    (True, "compact", "notch"),
     (True, "alert", "theme"), (True, "expanded", "theme"),
-    (False, "compact", "theme"), (False, "split", "theme"),
+    (False, "compact", "theme"),
 ])
 def test_surface(has, mode, want):
     assert run(f"Presentation.surface({js(has)},'{mode}')") == want
@@ -53,17 +53,17 @@ def test_text_on_black():
 
 
 def test_compact_idle_matches_geom():
-    t = run(f"Presentation.compact({G},40,{{bubble:false,dots:0,screenWidth:1728}})")
+    t = run(f"Presentation.compact({G},40,{{dots:0,screenWidth:1728}})")
     g = run(G)
     assert t["width"] == g["compactWidth"]
     assert t["earWidth"] == g["earWidth"] == 56
-    assert t["dotSlot"] == 0 and t["textWidth"] == 56 and t["bubble"] is None
+    assert t["dotSlot"] == 0 and t["textWidth"] == 56
     assert t["height"] == g["compactHeight"]
 
 
 def test_compact_grows_with_text_and_dots():
     g = run(G)
-    t = run(f"Presentation.compact({G},90,{{bubble:false,dots:2,screenWidth:1728}})")
+    t = run(f"Presentation.compact({G},90,{{dots:2,screenWidth:1728}})")
     assert t["dotSlot"] == 26
     assert t["earWidth"] == 116
     assert t["width"] == g["cameraWidth"] + 232
@@ -72,26 +72,21 @@ def test_compact_grows_with_text_and_dots():
 
 def test_compact_ear_capped_at_max():
     g = run(G)
-    t = run(f"Presentation.compact({G},400,{{bubble:false,dots:1,screenWidth:1728}})")
+    t = run(f"Presentation.compact({G},400,{{dots:1,screenWidth:1728}})")
     assert t["earWidth"] == 120
     assert t["width"] == g["cameraWidth"] + 240
 
 
 def test_compact_clamps_to_screen_and_recomputes_ear():
     g = run(G)
-    t = run(f"Presentation.compact({G},120,{{bubble:false,dots:0,screenWidth:300}})")
+    t = run(f"Presentation.compact({G},120,{{dots:0,screenWidth:300}})")
     assert t["width"] == 300 - 16
     assert t["earWidth"] == (284 - g["cameraWidth"]) // 2
 
 
 def test_compact_without_screen_width_does_not_clamp():
-    t = run(f"Presentation.compact({G},120,{{bubble:false,dots:0}})")
+    t = run(f"Presentation.compact({G},120,{{dots:0}})")
     assert t["earWidth"] == 120
-
-
-def test_compact_bubble():
-    t = run(f"Presentation.compact({G},40,{{bubble:true,dots:0,screenWidth:1728}})")
-    assert t["bubble"] == {"offset": t["width"] + 6, "size": 28}
 
 
 def test_alert_size():
@@ -108,27 +103,8 @@ def test_show_alert(state, fs, card, want):
     assert run(f"Presentation.showAlert({s})") is want
 
 
-@pytest.mark.parametrize("a,b,c,want", [
-    (True, False, False, True), (False, False, False, False),
-    (True, True, False, False), (True, False, True, False),
-])
-def test_bubble_visible(a, b, c, want):
-    assert run(f"Presentation.bubbleVisible({js(a)},{js(b)},{js(c)})") is want
-
-
-def test_zone_pill_with_target_covers_bubble():
-    g = run(G)
-    t = f"Presentation.compact({G},40,{{bubble:true,dots:0,screenWidth:1728}})"
-    r = run(f"Zone.rect('pill',{G},{t})")
-    tw = run(t)
-    w = run(f"Zone.windowSize({G})")["width"]
-    assert r["x"] == max(0, (w - tw["width"]) / 2 - 6)
-    assert r["width"] == tw["width"] + 12 + 6 + 28
-    assert r["height"] == g["compactHeight"] + 6
-
-
-def test_zone_pill_target_without_bubble_and_card_ignores_target():
-    t = f"Presentation.compact({G},90,{{bubble:false,dots:2,screenWidth:1728}})"
+def test_zone_pill_follows_target_width_and_card_ignores_target():
+    t = f"Presentation.compact({G},90,{{dots:2,screenWidth:1728}})"
     tw = run(t)
     r = run(f"Zone.rect('pill',{G},{t})")
     assert r["width"] == tw["width"] + 12

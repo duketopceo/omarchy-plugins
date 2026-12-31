@@ -155,3 +155,11 @@ def test_agenda_caps_and_filters_urls():
 def test_agenda_junk_is_empty():
     assert js(f"C.agenda(null, {T0}, 3)") == []
     assert agenda([{"title": "x"}]) == []
+
+
+def test_agenda_uncut_keeps_whole_titles_for_the_digest():
+    title = "x" * 50 + " " + "a1" * 20 + "   end"
+    cut = agenda([ev(title, 5)])[0]["title"]
+    assert len(cut) == 80 and cut.endswith("…")
+    whole = js(f"C.agenda({json.dumps([ev(title, 5)])}, {T0}, 3, true)")[0]["title"]
+    assert whole == " ".join(title.split())

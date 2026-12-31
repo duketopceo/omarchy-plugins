@@ -22,6 +22,8 @@ function plateRadius(outer, inset) { return Math.max(8, outer - inset) }
 // Type roles -> Omarchy Style.font key. Card pages keep label and caption at body size
 // (R12); only the compact pill uses the smaller keys.
 var typeRoles = {
+  largeTitle:  { font: "display",   weight: "bold",     colour: "text" },
+  headline:    { font: "heading",   weight: "semibold", colour: "text" },
   display:     { font: "display",   weight: "bold",     colour: "text" },
   title:       { font: "heading",   weight: "bold",     colour: "text" },
   body:        { font: "body",      weight: "regular",  colour: "text" },

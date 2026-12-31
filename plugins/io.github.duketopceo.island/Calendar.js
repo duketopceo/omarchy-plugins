@@ -55,9 +55,13 @@ function clock(ms) {
   return _pad(d.getHours()) + ":" + _pad(d.getMinutes())
 }
 
-function _title(t) {
+function _words(t) {
   var s = String(t === undefined || t === null ? "" : t).replace(/\s+/g, " ").trim()
-  if (s === "") s = "Event"
+  return s === "" ? "Event" : s
+}
+
+function _title(t) {
+  var s = _words(t)
   return s.length > MAX_TITLE ? s.slice(0, MAX_TITLE - 1) + "…" : s
 }
 
@@ -102,7 +106,8 @@ function activity(events, now) {
 
 // Home's Up Next list: up to `max` events that have not ended, earliest
 // first, as { title, time, live, url }. `time` is "now" for one under way.
-function agenda(events, now, max) {
+// `uncut` keeps whole titles, for a caller that redacts before it cuts.
+function agenda(events, now, max, uncut) {
   if (!Array.isArray(events)) return []
   var list = []
   for (var i = 0; i < events.length; i++) {
@@ -116,7 +121,7 @@ function agenda(events, now, max) {
   for (var j = 0; j < list.length && out.length < n; j++) {
     var x = list[j]
     var live = x.start <= now
-    out.push({ title: _title(x.title), time: live ? "now" : clock(x.start), live: live, url: meetingUrl(x.url) })
+    out.push({ title: uncut ? _words(x.title) : _title(x.title), time: live ? "now" : clock(x.start), live: live, url: meetingUrl(x.url) })
   }
   return out
 }
