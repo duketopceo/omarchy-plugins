@@ -10,6 +10,11 @@ gates the idle daemon (screensaver/lock/idle-suspend). Closing the lid
 is a hardware event handled by logind directly; Lid Guard blocks that
 event for a bounded time.
 
+If you arm it while on AC power, it disarms itself once AC has been unplugged
+for two checks (about 10 seconds), so a bagged laptop does not stay awake. If
+you arm it while already on battery, it ends only on time or disarm. On a
+machine with no readable mains supply it never disarms for this reason.
+
 ## Install
 
 ```bash
