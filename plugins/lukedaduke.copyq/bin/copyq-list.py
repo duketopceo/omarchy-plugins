@@ -52,6 +52,11 @@ ENV = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "")}
 # substituted. fp is FNV-1a32 over UTF-16 code units — identical to
 # copyq_fp.text_fp, so list-time and act-time fingerprints agree.
 _DUMP_SCRIPT = r"""
+function entryTags(i) {
+  // CopyQ's native item tags. An absent plugin yields [] rather than failing
+  // the whole dump, so the picker still lists rows without tag support.
+  try { return plugins.itemtags.tags(i) || []; } catch (e) { return []; }
+}
 function fp(t) {
   var h = 2166136261;
   for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
@@ -78,6 +83,7 @@ function dump(tabName, limit, pinned) {
         fp: "",
         preview: "Image",
         text: "",
+        tags: entryTags(i),
         previewPath: ""
       });
       continue;
@@ -103,6 +109,7 @@ function dump(tabName, limit, pinned) {
       preview: keyish ? trimmed : prev,
       text: text,
       keyish: keyish,
+      tags: entryTags(i),
       previewPath: ""
     });
   }
@@ -125,10 +132,13 @@ print(JSON.stringify({
 
 
 def _limit_from_argv(default: int) -> int:
-    if len(sys.argv) < 2 or sys.argv[1] == "--bench":
+    # `--bench N` must honour N: it used to swallow the count, so `--bench 200`
+    # silently measured the 80-row default.
+    args = [a for a in sys.argv[1:] if a != "--bench"]
+    if not args:
         return default
     try:
-        value = int(sys.argv[1])
+        value = int(args[0])
     except ValueError:
         return default
     return max(1, min(value, MAX_LIMIT))

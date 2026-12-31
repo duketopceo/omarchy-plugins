@@ -6,6 +6,7 @@ import QtQuick.Layouts
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Query.js" as Query
 
 Item {
   id: root
@@ -14,6 +15,11 @@ Item {
   property var manifest: null
   property bool opened: false
   property string filterText: ""
+  // Parsed form of filterText: free text plus tag:/pinned:/type:/hot: operators.
+  property var query: Query.parse("")
+  property bool tagPromptOpen: false
+  property string tagPromptText: ""
+  property string tagError: ""
   property int selectedIndex: 0
   property bool selectionActive: false
   property var entries: []
@@ -34,6 +40,7 @@ Item {
   readonly property string activateHelper: pluginDir + "/bin/copyq-activate.sh"
   readonly property string removeHelper: pluginDir + "/bin/copyq-remove.sh"
   readonly property string pinHelper: pluginDir + "/bin/copyq-pin.sh"
+  readonly property string tagHelper: pluginDir + "/bin/copyq-tag.sh"
   readonly property string configPath: {
     var base = Quickshell.env("XDG_CONFIG_HOME")
     if (!base || base.length === 0) base = Quickshell.env("HOME") + "/.config"
@@ -61,6 +68,9 @@ Item {
   function open(payloadJson) {
     root.opened = true
     root.filterText = ""
+    root.query = Query.parse("")
+    root.tagPromptOpen = false
+    root.tagError = ""
     root.selectedIndex = 0
     root.selectionActive = true
     root.errorText = ""
@@ -135,15 +145,7 @@ Item {
   }
 
   function matchesFilter(entry) {
-    if (!root.filterText) return true
-    var q = String(root.filterText).toLowerCase()
-    // Full clip text is searchable, not just the 160-char preview.
-    var hay = String(entry.text || entry.preview || entry.type || "").toLowerCase()
-    if (hay.indexOf(q) !== -1) return true
-    hay = String(entry.preview || "").toLowerCase()
-    if (entry.pinned) hay = "pin " + hay
-    if (entry.hot || entry.hotId) hay = "hot key api " + hay
-    return hay.indexOf(q) !== -1
+    return Query.matches(entry, root.query)
   }
 
   function rebuildDisplay() {
@@ -161,7 +163,9 @@ Item {
         entryType: String(entry.type || "text"),
         previewText: String(entry.preview || ""),
         fullText: String(entry.text || ""),
-        previewPath: String(entry.previewPath || "")
+        previewPath: String(entry.previewPath || ""),
+        tagsCsv: Query.tagsOf(entry).join(","),
+        tagsText: Query.tagsText(entry)
       })
     }
     if (displayModel.count === 0) root.selectedIndex = 0
@@ -171,6 +175,7 @@ Item {
 
   function setFilter(next) {
     root.filterText = next
+    root.query = Query.parse(next)
     root.selectedIndex = 0
     root.selectionActive = true
     root.rebuildDisplay()
@@ -251,6 +256,53 @@ Item {
     reloadAfterMutate.restart()
   }
 
+  // Hot-vault and vault-unavailable rows have no CopyQ row to tag.
+  function canTagRow(row) {
+    return !!row && row.copyqIndex >= 0 && !(row.hotId && String(row.hotId).length > 0)
+  }
+
+  function openTagPrompt() {
+    var row = root.currentRow()
+    if (!root.canTagRow(row)) return
+    root.tagPromptOpen = true
+    root.tagPromptText = ""
+    root.tagError = ""
+    Qt.callLater(function() { tagField.forceActiveFocus() })
+  }
+
+  function closeTagPrompt() {
+    root.tagPromptOpen = false
+    root.tagError = ""
+    filterField.forceActiveFocus()
+  }
+
+  function applyTagPrompt() {
+    var row = root.currentRow()
+    if (!root.canTagRow(row)) { root.closeTagPrompt(); return }
+    // Same alphabet bin/copyq-tag.sh accepts: the tag reaches a Lua literal.
+    var name = String(root.tagPromptText || "").replace(/^\s+|\s+$/g, "").toLowerCase()
+    if (name.length === 0) { root.closeTagPrompt(); return }
+    if (!/^[a-z0-9._+-]+$/.test(name)) {
+      root.tagError = "a-z 0-9 . _ + - only"
+      return
+    }
+    var existing = String(row.tagsCsv || "").split(",")
+    var args = [
+      root.tagHelper,
+      "--tag", name,
+      "--index", String(row.copyqIndex),
+      "--tab", String(row.tabName || "&clipboard")
+    ]
+    if (row.fp && String(row.fp).length > 0) args.push("--fp", String(row.fp))
+    // Enter toggles: a tag the row already carries is removed.
+    if (existing.indexOf(name) !== -1) args.push("--remove")
+    Quickshell.execDetached(args)
+    root.tagPromptOpen = false
+    root.tagError = ""
+    filterField.forceActiveFocus()
+    reloadAfterMutate.restart()
+  }
+
   function handleKeys(event, fromFilter) {
     if (event.key === Qt.Key_Down) { root.select(1); event.accepted = true }
     else if (event.key === Qt.Key_Up) { root.select(-1); event.accepted = true }
@@ -289,6 +341,8 @@ Item {
       }
     } else if (event.key === Qt.Key_P && (event.modifiers & Qt.ControlModifier)) {
       root.togglePinSelected(); event.accepted = true
+    } else if (event.key === Qt.Key_T && (event.modifiers & Qt.ControlModifier)) {
+      root.openTagPrompt(); event.accepted = true
     }
   }
 
@@ -467,6 +521,79 @@ Item {
           }
         }
 
+        Rectangle {
+          visible: root.tagPromptOpen
+          Layout.fillWidth: true
+          Layout.preferredHeight: root.tagPromptOpen ? root.headerHeight : 0
+          radius: Math.max(6, root.cornerRadius - 2)
+          color: Qt.rgba(root.foreground.r, root.foreground.g, root.foreground.b, 0.06)
+          border.color: root.border
+          border.width: 1
+
+          RowLayout {
+            anchors.fill: parent
+            anchors.leftMargin: Style.spacing.controlPaddingX
+            anchors.rightMargin: Style.spacing.controlPaddingX
+            spacing: Style.spacing.sm
+
+            Text {
+              text: "#"
+              color: root.foreground
+              opacity: 0.55
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              textFormat: Text.PlainText
+            }
+
+            TextInput {
+              id: tagField
+              Layout.fillWidth: true
+              Layout.fillHeight: true
+              verticalAlignment: TextInput.AlignVCenter
+              color: root.foreground
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.body
+              clip: true
+              selectByMouse: true
+              text: root.tagPromptText
+              onTextChanged: root.tagPromptText = text
+              Keys.onPressed: function(event) {
+                if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter || event.key === Qt.Key_Tab) {
+                  root.applyTagPrompt()
+                  event.accepted = true
+                } else if (event.key === Qt.Key_Escape) {
+                  root.closeTagPrompt()
+                  event.accepted = true
+                }
+              }
+            }
+
+            Text {
+              text: root.tagError.length > 0 ? root.tagError : "Enter add or remove · Esc cancel"
+              color: root.foreground
+              opacity: root.tagError.length > 0 ? 0.9 : 0.45
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.caption
+              elide: Text.ElideRight
+              Layout.maximumWidth: Style.space(220)
+              textFormat: Text.PlainText
+            }
+          }
+
+          Text {
+            anchors.fill: parent
+            anchors.leftMargin: Style.spacing.controlPaddingX + Style.space(16)
+            verticalAlignment: Text.AlignVCenter
+            text: "Tag name"
+            color: root.foreground
+            opacity: 0.35
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.body
+            visible: tagField.text.length === 0
+            textFormat: Text.PlainText
+          }
+        }
+
         Item {
           Layout.fillWidth: true
           Layout.fillHeight: true
@@ -492,6 +619,7 @@ Item {
             required property string hotId
             required property string entryType
             required property string previewPath
+            required property string tagsText
             width: resultList.width
             height: root.rowHeight
             radius: Math.max(6, root.cornerRadius - 2)
@@ -539,6 +667,20 @@ Item {
                 font.pixelSize: Style.font.body
                 elide: Text.ElideRight
                 textFormat: Text.PlainText
+              }
+
+              Text {
+                visible: rowDelegate.tagsText.length > 0
+                text: rowDelegate.tagsText
+                color: (root.selectionActive && rowDelegate.index === root.selectedIndex)
+                  ? root.selectedText
+                  : root.foreground
+                opacity: 0.65
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                Layout.maximumWidth: Style.space(180)
               }
             }
 
@@ -592,7 +734,7 @@ Item {
         Text {
           Layout.fillWidth: true
           // One line, never wrapped: the most-used keys first, the rest elide.
-          text: root.errorText || "Enter paste  ·  Shift+Enter copy  ·  Ctrl+P pin  ·  Ctrl+Del remove  ·  Ctrl+R reload  ·  Esc close"
+          text: root.errorText || "Enter paste  ·  Shift+Enter copy  ·  Ctrl+P pin  ·  Ctrl+T tag  ·  Ctrl+Del remove  ·  Ctrl+R reload  ·  Esc close"
           color: root.foreground
           opacity: root.errorText ? 0.9 : 0.45
           font.family: root.fontFamily
