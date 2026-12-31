@@ -15,13 +15,12 @@ Item {
   property int maxRows: 0
 
   readonly property var view: page.island ? page.island.dayflowView : null
-  readonly property int gap: Commons.Style.spacing.lg
   readonly property int heroH: Tokens.tileHeight(2)
   readonly property int statH: Tokens.tileHeight(3)
   readonly property int rowH: Commons.Style.spacing.controlHeight
 
   function count() { return page.view ? 1 : 0 }
-  function heightFor(n) { return n <= 0 ? Tokens.tileHeight(3) : page.heroH + page.gap + page.statH }
+  function heightFor(n) { return n <= 0 ? Tokens.tileHeight(3) : page.heroH + page.statH }
 
   // A tile: one big value over a short caption.
   component Stat: Item {
@@ -29,9 +28,6 @@ Item {
     property string value: ""
     property string caption: ""
 
-    Plate {
-      anchors.fill: parent
-    }
     Column {
       anchors.centerIn: parent
       width: parent.width - Commons.Style.spacing.xxl * 2
@@ -67,10 +63,10 @@ Item {
       anchors.centerIn: parent
       spacing: Commons.Style.spacing.lg
 
-      Txt {
-        icon: true
+      Icon {
         anchors.verticalCenter: parent.verticalCenter
-        text: action.glyph
+        size: Commons.Style.font.body
+        glyph: action.glyph
       }
       Txt {
         anchors.verticalCenter: parent.verticalCenter
@@ -88,9 +84,9 @@ Item {
     hint: "Open the Dayflow app, then reopen this page"
   }
 
-  Column {
+  Section {
+    id: card
     width: parent.width
-    spacing: page.gap
     visible: page.view !== null
 
     // ---- hero ----
@@ -99,17 +95,12 @@ Item {
       width: parent.width
       height: page.heroH
 
-      Plate {
-        anchors.fill: parent
-        strong: true
-      }
-
       // The indicator: a pulsing dot while recording, a pause glyph while paused.
       Item {
         id: lamp
         width: Commons.Style.space(44)
         height: width
-        x: Commons.Style.spacing.huge
+        x: card.inset
         anchors.verticalCenter: parent.verticalCenter
         readonly property bool recording: page.view !== null && page.view.state === "recording"
         readonly property bool paused: page.view !== null && page.view.state === "paused"
@@ -139,13 +130,11 @@ Item {
           visible: !lamp.paused
           color: lamp.recording ? Commons.Color.accent : Commons.Color.muted
         }
-        Txt {
-          icon: true
+        Icon {
           visible: lamp.paused
           anchors.centerIn: parent
-          width: implicitWidth
-          font.pixelSize: Commons.Style.font.iconLarge
-          text: Glyphs.GLYPHS.pause
+          size: Commons.Style.font.iconLarge
+          glyph: Glyphs.GLYPHS.pause
         }
       }
 
@@ -156,7 +145,7 @@ Item {
         spacing: Commons.Style.spacing.md
 
         Txt {
-          kind: "title"
+          kind: "headline"
           text: page.view ? page.view.title : ""
         }
         Tag {
@@ -169,7 +158,7 @@ Item {
 
       Row {
         anchors.right: parent.right
-        anchors.rightMargin: Commons.Style.spacing.huge
+        anchors.rightMargin: card.inset
         anchors.verticalCenter: parent.verticalCenter
         spacing: Commons.Style.spacing.lg
 
@@ -187,8 +176,7 @@ Item {
     Row {
       id: stats
       width: parent.width
-      spacing: page.gap
-      readonly property int tileW: Math.floor((width - spacing * 2) / 3)
+      readonly property int tileW: Math.floor(width / 3)
 
       Stat {
         width: stats.tileW

@@ -1,9 +1,8 @@
 # Island
 
-A pill at the top center of every screen. It shows the time and what is
-happening now, opens into a card when the pointer rests on it, and closes on
-its own when the pointer leaves. On MacBook panels it sits on the camera
-cutout; on other screens it is a virtual pill of the same shape.
+Island lives in the center of the Omarchy bar. Its pill shows the time and
+what is happening now; the card drops from it when the pointer rests on it or
+you click it, and closes on its own when the pointer leaves.
 
 P1 is the shell (pill, hover open and close, fixed-size card, fullscreen
 step-aside, settings). P2 adds the live activities below. 0.3.0 brings it
@@ -15,7 +14,72 @@ shortcuts. 0.6.0 answers Claude Code permission prompts from the card, shows
 each Claude session's latest steps, counts down `omarchy-reminder`, keeps a
 file shelf, offers an opt-in notification inbox, and lets your scripts post
 display-only live activities (see Claude Code hooks and Scripting). 0.7.0 is a
-redesign (see What changed in 0.7.0).
+redesign (see What changed in 0.7.0). 0.8.0 moves Island into the bar (see What
+changed in 0.8.0).
+
+## What changed in 0.8.0
+
+- Island is part of the bar, not a window above it. The plugin is now a service
+  (all sources, settings and IPC) plus a bar widget that draws the pill in the
+  bar's `center` section. Place it once:
+
+  ```sh
+  omarchy bar put io.github.duketopceo.island center
+  ```
+
+  Without the widget on the bar nothing shows except an IPC-summoned card
+  (`qs -p /usr/share/omarchy/shell ipc call island open settings`).
+- The card and alerts drop from the pill, opening any other bar panel closes
+  Island, and Island closes when another bar panel opens.
+- Notched laptop screen: Omarchy draws the bar's center section beside the
+  right section there (not at the camera), so the pill sits there as a plain
+  capsule with no camera ears. External screens keep it at the true center.
+- Split pill: a second live activity pulls out of the pill as its own capsule
+  and rejoins it when it ends (one liquid body; reduce motion crossfades).
+  Tapping it opens Music, Inbox, Agents or Home with that activity on top.
+- Album-art wash on the Home media hero as well as the open player, dimmed when
+  needed to keep text at 4.5:1.
+- Clipboard on Home: the three newest text clips from CopyQ, read through the
+  `lukedaduke.copyq` plugin (API-key shaped clips stay in its hot vault). Click a
+  clip to copy it again, or the header to open the CopyQ overlay. Settings,
+  Pages, Clipboard (on by default; hidden when that plugin is not installed).
+- Background blur now reaches the card on every screen, the notched one
+  included (see Background blur).
+- AI digest (opt-in, off by default): see AI digest.
+- Island stroke icons everywhere, and grouped inset sections on every page.
+
+### AI digest
+
+Settings, Pages, "AI digest" (off by default) adds a Digest page that sums up
+the Inbox and today's calendar in a few lines, on demand (Make digest) or on a
+schedule. It calls OpenRouter with a key from omaseal (`openrouter/<account>`,
+read at call time, sent only in the request's Authorization header). What is
+sent: for each of the newest 30 inbox items, the notification title (the app
+name when there is none, up to 60 characters) and the first 80 characters of
+the body, and today's event titles (up to 80 characters) and times; links,
+4 to 10 digit codes and key-shaped strings are replaced before anything is cut,
+and apps you exclude are left out. A daily spend cap is checked against each
+call's worst case before it is made, and a reply without a cost counts as the
+whole cap. A model whose price cannot be bounded is refused, and so is every
+digest while the spend file (`~/.local/state/omarchy/island/digest-spend.json`)
+is unreadable; delete it to start over. Options go in Island's `shell.json`
+entry:
+
+```json
+{ "id": "io.github.duketopceo.island", "digests": true,
+  "digest": { "cap": 0.05, "model": "google/gemini-2.5-flash-lite", "account": "island",
+              "schedule": "manual", "everyHours": 6, "excludeApps": ["1Password"] } }
+```
+
+`cap` is dollars per day (at most 1); `schedule` is `manual` or `every_hours`
+(at least 1 hour). The Inbox only fills while Island owns notifications (see
+the notification inbox), so with that off a digest covers the calendar only.
+
+Pending owner checks for 0.8.0 (live desktop, not verified here): hover and
+click open from the bar pill and the card stays open moving onto it; another
+bar panel closes Island; the split pill with music plus a timer; the art wash
+with bright album art; the Clipboard copy-back; blur with your rule on the
+laptop screen; a real digest (costs money).
 
 ## What changed in 0.7.0
 
@@ -43,9 +107,10 @@ place. The `edgeLight` setting (Settings, Appearance) turns it off.
 
 ### Background blur
 
-The `glass` setting (Settings, Appearance, "Background blur"; default off) lowers the pill and
-card surface to 78% opacity on screens without a camera cutout, so a compositor blur can show
-through. On a cutout screen the pill stays opaque black so it still fuses with the camera cutout.
+The `glass` setting (Settings, Appearance, "Background blur"; default off) lowers the card and
+alert surface to 78% opacity on every screen, the notched laptop screen included, so a compositor
+blur can show through (0.8.0: the card drops from the bar, not over the camera). The pill itself
+is part of the bar and follows the bar's own background (`omarchy bar background`).
 Island only makes the surface translucent: the blur itself is a Hyprland layer rule you add
 yourself. Island never changes Hyprland config. In your Lua config (for example
 `~/.config/hypr/hyprland.lua`):
@@ -129,7 +194,7 @@ not accept just opens Blip); muted chats are listed last and dimmed.
 ## Presentation
 
 - **Black on the notch.** On a MacBook panel with a camera cutout the closed
-  pill (and the bubble) is pure black, so it merges with the cutout. Text and
+  pill is pure black, so it merges with the cutout. Text and
   accents keep the theme's colors (the theme background is used for text when
   the theme's text would not read on black). The open card and alerts use the
   theme's popup colors on every screen; screens without a cutout keep the
@@ -138,9 +203,14 @@ not accept just opens Blip); muted chats are listed last and dimmed.
   settle; closing eases out. The pill's width follows its content (each ear
   56 to 120 px). With reduced motion (Hyprland animations off) everything
   snaps.
-- **Split bubble.** With two live activities the second is a small circle to
-  the right of the pill. Hovering it opens the card as usual; clicking it opens
-  the card with that activity on top.
+- **Split pill.** With two live activities the pill pulls apart into two
+  capsules like one liquid body: the higher-priority activity stays with the
+  clock and privacy dots, the other gets its glyph and short text in a capsule
+  to the right; they rejoin when one ends. Hovering the first opens the card as
+  usual; the second opens on click, not hover. Clicking it opens that
+  activity's page (media: Music, notification: Inbox, agents: Agents, anything
+  else: Home with it on top). With reduced motion the second capsule fades in
+  and out instead.
 - **Alerts.** For about 3 s the island grows to say: charging started
   (battery ring and percent), timer done, a Bluetooth audio device connected
   (name and battery), Do Not Disturb on or off, and microphone muted or on.
@@ -159,7 +229,7 @@ not accept just opens Blip); muted chats are listed last and dimmed.
 
 What is happening now shows in the pill's right ear (glyph and a short form,
 such as `0:12` or `46%`); with nothing live the ear shows the date. A second
-live activity shows as the split bubble beside the pill. On the card's Home
+live activity shows in the split pill's second capsule. On the card's Home
 page up to three activities get a row each with their controls (the timer keeps
 pause or resume, +1 min and cancel); the media row opens Music. While the card
 is open nothing moves under the pointer: a new activity takes a free row, never
@@ -179,7 +249,7 @@ the top.
 | Media | MPRIS | art, title and artist, scrub, previous, play or pause, next | 50 |
 | Calendar | `bin/island-calendar` (see below) | next event title and time, Join for a meeting link | 40 |
 | Charging | `/sys/class/power_supply` | percent and time to full, about 6 s | 30 |
-| Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the ear or bubble | 20 |
+| Bluetooth audio | BlueZ through Quickshell | name and battery; card only, never the pill | 20 |
 | File shelf | files dropped on the pill | "N on shelf"; card only | 10 |
 | Your scripts | `bin/island-live` (see Scripting) | text and a card line; display only | 20-45, always below Island's own attention activities |
 
@@ -471,8 +541,7 @@ stays until the pointer has entered and left it, or 5 s pass untouched.
 `window`, `pinCenter`, `hidden`, `mediaTint`), the
 `top` and `second` activity ids, the card's `held` order, `activities`
 (every live activity's `id`, `priority`, `text` and `card`), `presentation`
-(`mode`: compact, split, alert or expanded; `surface`; pill and ear width;
-`bubble`), the shown `alert`, the card's `page`, `chips` and `more` list (as
+(`mode`: compact, alert or expanded; `surface`; pill and ear width), the shown `alert`, the card's `page`, `chips` and `more` list (as
 committed when it last opened), and `indicators` (`mic`, `camera`, `dnd`,
 `dndAvailable`, `recording`, `micMuted`).
 

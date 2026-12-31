@@ -17,18 +17,17 @@ Item {
   property int maxRows: 0
 
   readonly property int cap: 4
-  readonly property int gap: Commons.Style.spacing.lg
   readonly property int rowH: Tokens.tileHeight(2)
   readonly property var rows: page.island ? page.island.shelfRows : []
 
   function count() { return Presentation.reservedRows(page.rows.length, page.cap) }
   function heightFor(n) {
-    return Presentation.listHeight({ rows: n, rowH: page.rowH, gap: page.gap,
+    return Presentation.listHeight({ rows: n, rowH: page.rowH, gap: 0,
       empty: page.rows.length === 0, noteH: Tokens.tileHeight(3) })
   }
 
   // One wheel notch moves one row.
-  readonly property int rowStep: page.rowH + page.gap
+  readonly property int rowStep: page.rowH
   property real wheelPart: 0
   readonly property real maxScroll: Math.max(0, flick.contentHeight - flick.height)
   onVisibleChanged: if (page.visible) { wheelAnim.stop(); page.wheelPart = 0; flick.contentY = 0 }
@@ -76,14 +75,12 @@ Item {
       easing.type: Easing.OutCubic
     }
 
-    Column {
+    Section {
       id: list
-      width: flick.width
       // Room for the scroll mark beside the rows when the list is longer than the card.
-      rightPadding: page.maxScroll > 0 ? Commons.Style.spacing.lg : 0
+      width: flick.width - (page.maxScroll > 0 ? Commons.Style.spacing.lg : 0)
       // From the row count, so a rebuilt list never collapses the scroll position.
-      height: page.rows.length * page.rowStep - page.gap
-      spacing: page.gap
+      height: page.rows.length * page.rowStep
 
       Repeater {
         model: page.rows
@@ -91,16 +88,12 @@ Item {
         Item {
           id: cell
           required property var modelData
-          width: list.width - list.rightPadding
+          width: list.width
           height: page.rowH
-
-          Plate {
-            anchors.fill: parent
-          }
 
           Column {
             anchors.left: parent.left
-            anchors.leftMargin: Commons.Style.spacing.xl
+            anchors.leftMargin: list.inset
             anchors.right: actions.left
             anchors.rightMargin: Commons.Style.spacing.lg
             anchors.verticalCenter: parent.verticalCenter
@@ -112,7 +105,7 @@ Item {
           Row {
             id: actions
             anchors.right: parent.right
-            anchors.rightMargin: Commons.Style.spacing.lg
+            anchors.rightMargin: list.inset
             anchors.verticalCenter: parent.verticalCenter
             spacing: Commons.Style.spacing.md
 

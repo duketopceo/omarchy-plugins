@@ -68,7 +68,6 @@ Item {
   component ToggleGrid: Column {
     id: grid
     property var items: []
-    width: page.width
     spacing: Commons.Style.spacing.sm
 
     Grid {
@@ -101,8 +100,9 @@ Item {
 
       Txt {
         required property var modelData
+        // A Column gives an invisible item no space; a height bound to
+        // implicitHeight here looped through the wrapped width (0.8.0 Section).
         visible: modelData.helper !== undefined
-        height: visible ? implicitHeight : 0
         kind: "caption"
         wrap: true
         width: grid.width
@@ -157,59 +157,71 @@ Item {
       Repeater {
         model: SettingsGroups.GROUPS
 
-        Column {
+        Section {
           id: section
           required property var modelData
           width: settingsColumn.width
-          spacing: Commons.Style.spacing.lg
-
-          Txt {
-            kind: "label"
-            text: section.modelData.title
-          }
+          header: section.modelData.title
 
           // The delays and the album-art toggle belong to Appearance.
-          Row {
+          Item {
             visible: section.modelData.id === "appearance"
-            height: visible ? implicitHeight : 0
-            spacing: Commons.Style.spacing.huge * 2
+            width: section.width
+            height: visible ? delays.implicitHeight + Commons.Style.spacing.lg * 2 : 0
 
-            NumberField {
-              id: openField
-              label: "Open delay (ms)"
-              from: 0
-              to: 600
-              stepSize: 10
-              value: page.openDelay
-              foreground: Commons.Color.popups.text
-              onModified: function(newValue) { page.commit({ openDelay: newValue }) }
-              Binding { target: page; property: "openFocus"; value: openField.field.activeFocus; when: openField.visible }
-            }
+            Row {
+              id: delays
+              x: section.inset
+              y: Commons.Style.spacing.lg
+              spacing: Commons.Style.spacing.huge * 2
+              NumberField {
+                id: openField
+                label: "Open delay (ms)"
+                from: 0
+                to: 600
+                stepSize: 10
+                value: page.openDelay
+                foreground: Commons.Color.popups.text
+                onModified: function(newValue) { page.commit({ openDelay: newValue }) }
+                Binding { target: page; property: "openFocus"; value: openField.field.activeFocus; when: openField.visible }
+              }
 
-            NumberField {
-              id: closeField
-              label: "Close delay (ms)"
-              from: 150
-              to: 1500
-              stepSize: 50
-              value: page.closeDelay
-              foreground: Commons.Color.popups.text
-              onModified: function(newValue) { page.commit({ closeDelay: newValue }) }
-              Binding { target: page; property: "closeFocus"; value: closeField.field.activeFocus; when: closeField.visible }
-            }
+              NumberField {
+                id: closeField
+                label: "Close delay (ms)"
+                from: 150
+                to: 1500
+                stepSize: 50
+                value: page.closeDelay
+                foreground: Commons.Color.popups.text
+                onModified: function(newValue) { page.commit({ closeDelay: newValue }) }
+                Binding { target: page; property: "closeFocus"; value: closeField.field.activeFocus; when: closeField.visible }
+              }
 
-            Toggle {
-              width: page.width - openField.width - closeField.width - Commons.Style.spacing.huge * 4
-              anchors.bottom: parent.bottom
-              label: "Load album art from the web"
-              titleSize: Commons.Style.font.body
-              checked: page.island && page.island.settings ? page.island.settings.webArt === true : true
-              foreground: Commons.Color.popups.text
-              onClicked: page.commit({ webArt: !checked })
+              Toggle {
+                width: section.width - section.inset * 2 - openField.width - closeField.width - Commons.Style.spacing.huge * 4
+                anchors.bottom: parent.bottom
+                label: "Load album art from the web"
+                titleSize: Commons.Style.font.body
+                checked: page.island && page.island.settings ? page.island.settings.webArt === true : true
+                foreground: Commons.Color.popups.text
+                onClicked: page.commit({ webArt: !checked })
+              }
             }
           }
 
-          ToggleGrid { items: section.modelData.toggles }
+          Item {
+            width: section.width
+            height: toggleGrid.implicitHeight + Commons.Style.spacing.lg * 2
+
+            ToggleGrid {
+              id: toggleGrid
+              x: section.inset
+              y: Commons.Style.spacing.lg
+              width: section.width - section.inset * 2
+              items: section.modelData.toggles
+            }
+          }
         }
       }
 
@@ -239,14 +251,12 @@ Item {
             hint: Omacontrol.hint(shortcut.modelData.id)
             onClicked: page.island.openOmacontrol(shortcut.modelData.id)
 
-            Txt {
-              icon: true
+            Icon {
               anchors.horizontalCenter: parent.horizontalCenter
               anchors.top: parent.top
               anchors.topMargin: Commons.Style.spacing.md
-              width: implicitWidth
-              font.pixelSize: Commons.Style.font.heading
-              text: Glyphs.glyph(shortcut.modelData.glyph)
+              size: Commons.Style.font.heading
+              glyph: Glyphs.glyph(shortcut.modelData.glyph)
             }
 
             Txt {
@@ -279,6 +289,15 @@ Item {
       wrap: true
       text: "Volume shows here once Omarchy's OSD is off (omarchy-plugin-disable omarchy.osd)."
       width: page.width
+    }
+
+    // R5: with no Island widget on the bar, say how to place it.
+    Txt {
+      visible: page.island !== null && Object.keys(page.island.barItems || {}).length === 0
+      kind: "caption"
+      wrap: true
+      text: "Island is not on the bar yet. Place it with: omarchy bar put io.github.duketopceo.island center"
+      width: parent.width
     }
 
     Txt {

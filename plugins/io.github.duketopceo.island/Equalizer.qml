@@ -12,7 +12,7 @@ Item {
   property color color: Commons.Color.popups.text
   property var levels: [0.55, 1.0, 0.75]
 
-  readonly property bool moving: eq.playing && Commons.Style.duration(300) > 0
+  readonly property bool moving: eq.playing && eq.visible && Commons.Style.duration(300) > 0
   readonly property int count: Math.max(1, eq.levels.length)
   // Bars and equal gaps between them: count bars + (count - 1) gaps.
   readonly property int barWidth: Math.max(2, Math.floor(eq.width / (eq.count * 2 - 1)))

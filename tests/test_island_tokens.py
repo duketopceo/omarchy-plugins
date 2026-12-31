@@ -89,7 +89,9 @@ def _style_font_keys():
 
 def test_type_roles_name_real_style_font_keys():
     roles = tok("M.typeRoles")
-    assert set(roles) == {"display", "title", "body", "label", "caption", "pill", "pillCaption"}
+    assert set(roles) == {"largeTitle", "headline", "display", "title", "body", "label", "caption", "pill", "pillCaption"}
+    assert roles["largeTitle"] == {"font": "display", "weight": "bold", "colour": "text"}
+    assert roles["headline"] == {"font": "heading", "weight": "semibold", "colour": "text"}
     # card roles never fall under body size (R12); label and caption differ from body by weight/colour
     assert roles["label"]["font"] == "body" and roles["caption"]["font"] == "body"
     assert roles["label"]["weight"] == "semibold" and roles["caption"]["colour"] == "muted"

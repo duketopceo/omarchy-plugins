@@ -124,9 +124,10 @@
     {
       "id": "io.github.duketopceo.island",
       "path": "plugins/io.github.duketopceo.island",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "kinds": [
-        "panel"
+        "service",
+        "bar-widget"
       ],
       "repo": "https://github.com/duketopceo/omarchy-island"
     }
