@@ -28,7 +28,7 @@ on the next publish.** Make the change in the umbrella, then
 |---|---|
 | `manifest.json` | Plugin contract. `kinds: ["bar-widget"]`, `barWidget.category: "System"` |
 | `Panel.qml` | Bar glyph + duration-picker dropdown |
-| `bin/lidguard.py` | `status` / `arm <seconds\|inf>` / `disarm` → one JSON object |
+| `bin/lidguard.py` | `status` / `arm <seconds\|inf>` / `disarm` → one JSON object; `hold <seconds\|inf>` is the internal process that owns the inhibitor |
 
 ## Runtime Contract
 
@@ -36,7 +36,8 @@ on the next publish.** Make the change in the umbrella, then
   (`lukedaduke.lidguard`).
 - **No build step.** `manifest.json` stays valid JSON; helper is stdlib-only.
 - Mechanism: `systemd-run --user --replace --unit=lidguard` wrapping
-  `systemd-inhibit --what=handle-lid-switch ... sleep <N>`. The inhibitor is
+  `systemd-inhibit --what=handle-lid-switch ... lidguard.py hold <N>`. If
+  armed on AC, `hold` exits after AC has been offline for two ticks. The inhibitor is
   a **block** lock on the logind lid event — it survives lid close because
   the user session does.
 - Expiry is a state file (`~/.local/state/lidguard/expires`, epoch or `inf`),
