@@ -14,6 +14,7 @@ Start at [INDEX.md](INDEX.md), then follow [RESTORE.md](RESTORE.md).
 | `packages-foreign.txt` | AUR/foreign names |
 | `mise.toml` | mise tools pin |
 | `bin/yay` | yay guard: no sudo loop without a terminal |
+| `bin/omarchy-menu-keybindings` | fork of the Omarchy keybindings menu with hotkey-tally counts and `--sort=used`; re-diff after `omarchy update` |
 | `bin/homeindex` | Omarchy menu helper for `~/INDEX.md`, lanes and the home-index audit |
 
 Secrets are not here. Private config: `duketopceo/dotfiles`. Agent constitution: `duketopceo/luke-agents`.

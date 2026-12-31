@@ -91,7 +91,7 @@ presented as real buttons. `XF86PowerOff` is `POWER (Touch ID)`.
 
 | Path | Role |
 |---|---|
-| `bin/hotkey-tally.py` | `record`, `list`, `prune`, `reset` |
+| `bin/hotkey-tally.py` | `record`, `list`, `annotate`, `prune`, `reset` |
 | `hotkey-tally.lua` | `tally.bind` / `tally.wrap` helpers for `bindings.lua` |
 | `Panel.qml` | bar glyph (total) + filterable ranked list |
 | `tests/` | behaviour tests, run with `uv run --with pytest python -m pytest tests/` |
@@ -101,6 +101,7 @@ presented as real buttons. `XF86PowerOff` is `POWER (Touch ID)`.
 ```
 hotkey-tally.py record --id ID --key "SUPER + T" --label "Terminal"
 hotkey-tally.py list [--json] [--limit N] [--search TEXT]
+hotkey-tally.py annotate [--sort priority|used]   # filters menu records on stdin
 hotkey-tally.py prune --keep 50000
 hotkey-tally.py reset
 ```
