@@ -19,10 +19,14 @@ import "Agents.js" as Agents
 import "Glyphs.js" as Glyphs
 import "Status.js" as Status
 import "Calendar.js" as Calendar
+import "Clipboard.js" as Clipboard
+import "Digest.js" as Digest
 
-// The Island's root: loads settings and the capability probe, creates one
-// IslandWindow per screen, watches fullscreen state, and owns the single
-// "island" IPC target. The shell's summon contract (open/close/toggle/opened)
+// The Island's service (the plugin's `service` entry point): loads settings and
+// the capability probe, creates one IslandWindow (card and alerts) per screen,
+// watches fullscreen state, and owns the single "island" IPC target. The pill is
+// drawn by IslandBar.qml, the plugin's bar widget, which reads this service
+// through the shell's own-service lookup. The shell's summon contract (open/close/toggle/opened)
 // goes through the same paths as IPC.
 Item {
   id: root
@@ -370,6 +374,105 @@ Item {
     onTriggered: root.refreshWeather()
   }
 
+  // ---- AI digest (0.8.0 U7): opt-in, off by default ----
+  // bin/island-digest owns the spend gate, redaction and the omaseal key; the
+  // payload goes over stdin, so notification text never appears in argv.
+  readonly property bool digestsOn: root.settings.digests === true
+  readonly property var digestConfig: Digest.config(root.shellText, root.pluginId)
+  property var digestReply: null
+  property var digestLast: null      // the last successful reply, kept through a failure
+  property double digestAt: 0        // when digestLast was made (ms epoch)
+  property bool digestUnread: false
+  // When the last run started, whatever its outcome: a failing schedule waits
+  // the full interval before trying again (no once-a-minute retries).
+  property double digestTriedAt: 0
+  readonly property bool digestRunning: digestProc.running
+  function makeDigest() {
+    if (!root.digestsOn || digestProc.running) return
+    root.digestTriedAt = Date.now()
+    // The helper drops excluded apps and then keeps the newest 30.
+    var inbox = []
+    var rows = root.notifRows || []
+    for (var i = 0; i < rows.length; i++)
+      inbox.push({ app: rows[i].appName, summary: rows[i].title, body: rows[i].body })
+    var agenda = []
+    // Today's events only: the calendar source holds the next 24 hours.
+    var at = root.now.getTime()
+    var ev = root.settings.calendar === true ? Calendar.agenda(Digest.today(calendar.events, at), at, 10, true) : []
+    for (var j = 0; j < ev.length; j++)
+      agenda.push({ title: ev[j].title, time: ev[j].time })
+    digestProc.payload = JSON.stringify({ inbox: inbox, agenda: agenda, settings: root.digestConfig })
+    digestProc.running = true
+  }
+  Process {
+    id: digestProc
+    property string payload: ""
+    command: ["/usr/bin/python3", root.helperDir + "/island-digest", "run"]
+    stdinEnabled: true
+    onStarted: { digestProc.write(digestProc.payload); digestProc.stdinEnabled = false }
+    stderr: StdioCollector {}
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var reply = null
+        try { reply = JSON.parse(String(text)) } catch (e) { reply = { ok: false, reason: "failed" } }
+        root.digestReply = reply
+        if (reply && reply.ok === true) {
+          root.digestLast = reply
+          root.digestAt = Date.now()
+          root.digestUnread = !root.pageOpen("digest")
+        }
+      }
+    }
+    onExited: digestProc.stdinEnabled = true
+  }
+  // A schedule (every N hours, 1 hour floor) checks once a minute.
+  Timer {
+    interval: 60000
+    repeat: true
+    running: root.digestsOn && root.digestConfig.schedule === "every_hours"
+    onTriggered: if (Digest.due(Math.max(root.digestAt, root.digestTriedAt), root.digestConfig.schedule, root.digestConfig.everyHours, Date.now())) root.makeDigest()
+  }
+
+  // ---- clipboard (0.8.0 U5): the owner's CopyQ plugin, read at load, on open and close, after a copy ----
+  PollSource {
+    id: clipboardSrc
+    command: ["/usr/bin/python3", root.helperDir + "/island-clipboard", "list"]
+  }
+  readonly property var clipboardRows: root.settings.clipboard === true ? Clipboard.rows(clipboardSrc.data) : []
+  function refreshClipboard() { if (root.settings.clipboard === true) clipboardSrc.refresh() }
+  // Copies one row back through the CopyQ plugin's fingerprint check; a clip
+  // that changed since the list was read copies nothing and the list re-reads.
+  function copyClip(row) {
+    var argv = Clipboard.copyArgv(root.helperDir + "/island-clipboard", row)
+    if (argv.length === 0) return
+    if (copyProc.running) return
+    copyProc.fp = String(row.fp)
+    copyProc.command = ["/usr/bin/python3"].concat(argv)
+    copyProc.running = true
+  }
+  // The last copy-back's outcome, for Home's row label: { fp, ok, stale, at }.
+  // Rows are matched by fingerprint; an index can name another clip later.
+  property var clipCopy: ({ fp: "", ok: false, stale: false, at: 0 })
+  Process {
+    id: copyProc
+    property string fp: ""
+    stderr: StdioCollector {}
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var reply = null
+        try { reply = JSON.parse(String(text)) } catch (e) { reply = null }
+        root.clipCopy = { fp: copyProc.fp, ok: !!reply && reply.ok === true, stale: !!reply && reply.stale === true, at: Date.now() }
+        clipRefresh.restart()
+      }
+    }
+  }
+  Timer { id: clipRefresh; interval: 400; onTriggered: root.refreshClipboard() }
+  // Opens the owner's CopyQ overlay and closes the card.
+  function openClipboard() {
+    Quickshell.execDetached(["omarchy-shell", "shell", "toggle", "lukedaduke.copyq"])
+    root.close()
+  }
+
   // System: once at load (so the page sizes from real rows), then every 2 s
   // while a System page is open.
   PollSource {
@@ -577,19 +680,25 @@ Item {
     dayflow: root.dayflow !== null,
     shots: root.shots !== null,
     shelf: root.settings.shelf === true,
-    inbox: root.notifOwned
+    inbox: root.notifOwned,
+    digest: root.digestsOn
   })
   readonly property var pageLive: ({
     messages: root.messages.live,
     shots: More.shotsLive(root.shotsModel),
     dayflow: More.dayflowLive(root.dayflow),
     shelf: shelf.live,
-    inbox: notifs.live
+    inbox: notifs.live,
+    digest: root.digestUnread
   })
 
+  // Clips are read once at load and again as the card closes, so the Home
+  // height committed at the next open already counts them.
+  Timer { interval: 2000; running: true; onTriggered: root.refreshClipboard() }
   onOpenedChanged: {
-    if (!root.opened) return
+    if (!root.opened) { root.refreshClipboard(); return }
     homeStatus.refresh()
+    root.refreshClipboard()
     notificationCenterFile.reload()
     root.refreshMore()
     root.refreshAgents()
@@ -599,6 +708,7 @@ Item {
     if (root.pageOpen("home")) root.refreshWeather()
     if (root.pageOpen("shots")) root.markShotsSeen()
     if (root.pageOpen("inbox")) notifs.markRead()
+    if (root.pageOpen("digest")) root.digestUnread = false
   }
 
   // Every source's activity in one list; Activity.js lays it out per window.
@@ -737,6 +847,27 @@ Item {
     if (pages.join(",") !== root.openPages.join(",")) root.openPages = pages
     root.opened = any
   }
+
+  // ---- bar widgets (KTD2) ----
+  // Each bar surface's IslandBar registers itself here by screen name. A window
+  // draws the card and alerts only for a screen with a registered widget; the
+  // pill itself is drawn by the widget in the bar's center section.
+  property var barItems: ({})
+  function registerBar(name, item) {
+    var key = String(name || "")
+    if (key === "" || !item) return
+    var next = Object.assign({}, root.barItems)
+    next[key] = item
+    root.barItems = next
+  }
+  function unregisterBar(name, item) {
+    var key = String(name || "")
+    if (root.barItems[key] !== item) return
+    var next = Object.assign({}, root.barItems)
+    delete next[key]
+    root.barItems = next
+  }
+  function barFor(name) { return root.barItems[String(name || "")] || null }
 
   function windowFor(name) {
     var list = windows.instances

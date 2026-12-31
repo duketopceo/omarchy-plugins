@@ -37,10 +37,11 @@ function timerProgress(model, now) {
   return Math.min(1, Math.max(0, 1 - remaining / model.totalMs))
 }
 
-// Surface alpha for the body fill. Background blur lowers it on capsule screens only;
-// the cutout screen's pure-black body stays opaque so it fuses with the camera cutout (KTD9).
-function surfaceAlpha(glass, hasCutout) {
-  return glass === true && !hasCutout ? GLASS_ALPHA : 1
+// Surface alpha for the body fill. Background blur lowers it on every screen
+// (0.8.0 U6: the card drops from the bar, not over the camera); only a body
+// fused to the camera cutout stays opaque so it merges with the notch (KTD9).
+function surfaceAlpha(glass, fusedToCutout) {
+  return glass === true && !fusedToCutout ? GLASS_ALPHA : 1
 }
 
 if (typeof module !== "undefined") module.exports = { step: step, timerProgress: timerProgress, surfaceAlpha: surfaceAlpha, GLASS_ALPHA: GLASS_ALPHA }

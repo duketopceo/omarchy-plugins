@@ -292,6 +292,20 @@ def test_steps_that_arrive_later_have_room_on_the_agents_page(box):
     assert out["before"] == out["after"]
 
 
+def test_a_section_rules_between_shown_rows_and_a_chip_draws_its_icon_beside_its_words(box):
+    out, _ = box.run("""Window { width: 300; height: 300; visible: true
+        Column { width: 300
+          I.Section { id: s; width: 300
+            Item { width: parent.width; height: 20 }
+            Item { id: mid; width: parent.width; height: 20 }
+            Item { width: parent.width; height: 20 } }
+          I.ActivityButton { id: plain; label: "Do Not Disturb" }
+          I.ActivityButton { id: chip; glyph: String.fromCharCode(0xDB80, 0xDC9B); label: "Do Not Disturb" } } }""",
+        """[100, () => { t.out.all = s.breaks; t.out.h = s.implicitHeight; t.out.wider = chip.implicitWidth > plain.implicitWidth
+                    mid.visible = false }], [50, () => { t.out.two = s.breaks; t.out.shorter = s.implicitHeight }]""")
+    assert out == {"all": [20, 40], "h": 60, "wider": True, "two": [20], "shorter": 40}
+
+
 # ---- timers ----
 
 def test_the_shelf_expiry_rearms_when_nothing_had_expired(box):
