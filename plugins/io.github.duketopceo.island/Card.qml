@@ -64,6 +64,7 @@ Item {
       case "dayflow": return dayflowPage
       case "shelf": return shelfPage
       case "inbox": return inboxPage
+      case "digest": return digestPage
       case "settings": return settingsPage
       default: return null
     }
@@ -240,6 +241,17 @@ Item {
       maxRows: card.maxRows
     }
 
+    DigestPage {
+      id: digestPage
+      opacity: card.shownPage === "digest" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("digest") } }
+      width: parent.width
+      height: parent.height
+      island: card.island
+      maxRows: card.maxRows
+    }
+
     InboxPage {
       id: inboxPage
       opacity: card.shownPage === "inbox" ? 1 : 0
@@ -345,10 +357,9 @@ Item {
       radius: height / 2
       onClicked: if (card.island) card.island.toggleDnd()
 
-      Txt {
-        kind: "caption"
-        icon: true
-        text: Dnd.GLYPH
+      Icon {
+        glyph: Dnd.GLYPH
+        size: Commons.Style.font.body
         color: dndToggle.on ? Commons.Color.accent : card.textColor
         opacity: dndToggle.on || dndToggle.hovered ? 1 : 0.75
         anchors.centerIn: parent

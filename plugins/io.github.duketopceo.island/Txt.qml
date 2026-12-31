@@ -4,6 +4,8 @@ import "Tokens.js" as Tokens
 
 // The card's type roles (DESIGN.md "Type scale"; sizes, weights and colours come
 // from Tokens.typeRoles, never from here).
+//   largeTitle  a page's one big headline figure or word
+//   headline    a section or hero heading, semibold
 //   display  one big number per tile (a ring's percentage)
 //   title    a page's title line, a track title
 //   body     names and values

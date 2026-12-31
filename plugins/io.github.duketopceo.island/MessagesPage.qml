@@ -63,10 +63,10 @@ Item {
           anchors.centerIn: parent
           spacing: Commons.Style.spacing.lg
 
-          Txt {
-            icon: true
+          Icon {
             anchors.verticalCenter: parent.verticalCenter
-            text: Glyphs.GLYPHS.open
+            size: Commons.Style.font.body
+            glyph: Glyphs.GLYPHS.open
           }
           Txt {
             anchors.verticalCenter: parent.verticalCenter
@@ -122,13 +122,11 @@ Item {
                 visible: cell.modelData.initials !== ""
                 text: cell.modelData.initials
               }
-              Txt {
-                icon: true
+              Icon {
                 anchors.centerIn: parent
-                width: implicitWidth
-                font.pixelSize: Commons.Style.font.icon
+                size: Commons.Style.font.icon
                 visible: cell.modelData.initials === ""
-                text: Glyphs.GLYPHS.person
+                glyph: Glyphs.GLYPHS.person
               }
             }
 

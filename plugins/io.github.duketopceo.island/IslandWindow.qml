@@ -42,6 +42,9 @@ PanelWindow {
   screen: modelData
   color: "transparent"
   anchors.top: true
+  anchors.left: true
+  margins.left: win.leftMargin
+  margins.top: win.barInset
   exclusionMode: ExclusionMode.Ignore
   WlrLayershell.namespace: "omarchy-island"
   WlrLayershell.layer: win.windowLayer
@@ -56,10 +59,75 @@ PanelWindow {
   property var chips: Pages.chips({}, {})
   readonly property bool cardShown: Hover.cardShown(win.model)
   readonly property string zone: Hover.zoneFor(win.model)
-  // Recent pointer motion inside the hot zone, for the hover-intent check on
-  // the open timer (Intent.js). Hot-zone coordinates shift when the zone
-  // commits, so the samples start over then, and on leave.
+  // Recent pointer motion on the bar pill, for the hover-intent check on the
+  // open timer (Intent.js). Bar-widget coordinates; cleared when the zone
+  // commits and on leave.
   property var motion: []
+
+  // ---- bar host (0.8.0 KTD2-KTD4) ----
+  // The pill lives in the bar: IslandBar.qml on this screen draws it and
+  // forwards hover and clicks here. This window draws only the card and
+  // alerts, and takes pointer input only while the card is open. Without a
+  // widget on this screen nothing shows except an IPC-summoned card (R5).
+  readonly property var barItem: win.island && win.screen ? win.island.barFor(win.screen.name) : null
+  property bool barHovered: false
+  property bool anyHover: false
+  // The pointer crossing between the bar widget and the card leaves one surface
+  // before it enters the other; a leave waits one short beat and is dropped if
+  // either surface is hovered again, so the handoff never closes or re-arms.
+  // With no card up there is nothing to hand off to: a leave cancels arming at
+  // once, before the open timer can fire.
+  function syncHover() {
+    var h = hoverHandler.hovered || win.barHovered
+    if (h) leaveBeat.stop()
+    if (h === win.anyHover) return
+    if (!h) {
+      if (win.cardShown) leaveBeat.restart()
+      else win.dropHover()
+      return
+    }
+    win.anyHover = true
+    win.send("enter")
+  }
+  Timer {
+    id: leaveBeat
+    interval: 60
+    onTriggered: {
+      if (hoverHandler.hovered || win.barHovered || !win.anyHover) return
+      win.dropHover()
+    }
+  }
+  function dropHover() {
+    win.anyHover = false
+    win.motion = []
+    win.send("leave")
+  }
+  // Samples only while arming: the one state whose timer reads them.
+  function barMotion(x, y) {
+    if (win.model.state === "arming") win.motion = Intent.add(win.motion, x, y, Date.now())
+  }
+  function barHover(hovered) {
+    win.barHovered = hovered === true
+    win.syncHover()
+  }
+  // The card's horizontal center, in screen-local pixels: under the widget,
+  // else the screen center. Read when the card or an alert is about to show,
+  // so it never follows a pointer move.
+  property real anchorX: win.screen ? win.screen.width / 2 : 0
+  function refreshAnchor() {
+    var cx = win.screen ? win.screen.width / 2 : 0
+    if (win.barItem && typeof win.barItem.mapToItem === "function") {
+      var pt = win.barItem.mapToItem(null, win.barItem.width / 2, 0)
+      if (pt && isFinite(pt.x))
+        cx = Geom.barRect(win.barItem.barPosition, win.screen.width, win.screen.height, win.barItem.barThickness,
+                          { x: pt.x, y: 0, width: 0, height: 0 }).x
+    }
+    win.anchorX = cx
+  }
+  readonly property int leftMargin: Geom.anchorLeft(win.anchorX, win.winSize.width, win.screen ? win.screen.width : win.winSize.width)
+  // A top bar keeps its own strip: the window, card and input region start
+  // below it, so the bar pill stays clickable while the card is open.
+  readonly property int barInset: win.barItem ? Geom.barInset(win.barItem.barPosition, win.barItem.barHidden, win.barItem.barThickness) : 0
   onZoneChanged: win.motion = []
   onCardShownChanged: {
     if (!win.cardShown) { win.hold.ids = []; win.page = "home"; win.pageWait = false }
@@ -145,10 +213,12 @@ PanelWindow {
   property int alertBlockedId: 0
   function refreshAlert() {
     if (!win.island) return
-    var blocked = !Presentation.showAlert({ cardShown: win.cardShown, fullscreen: win.fullscreenNow, state: win.model.state })
+    var blocked = win.barItem === null
+      || !Presentation.showAlert({ cardShown: win.cardShown, fullscreen: win.fullscreenNow, state: win.model.state })
     var g = Alert.gate(win.island.alertModel, win.alertBlockedId, blocked, Date.now())
     win.alertBlockedId = g.blockedId
     var a = g.show ? Alert.current(win.island.alertModel, Date.now()) : null
+    if (a && !win.alertShown) win.refreshAnchor()
     if (a !== win.alertShown) win.alertShown = a
     if (a) { alertEnd.interval = Math.max(1, a.until - Date.now() + 20); alertEnd.restart() }
   }
@@ -164,18 +234,17 @@ PanelWindow {
   }
   onModelChanged: win.refreshAlert()
 
-  readonly property bool hasSecond: win.layout.second !== null
-  readonly property bool bubbleShown: Presentation.bubbleVisible(win.hasSecond, win.alertShown !== null, win.cardShown)
-  readonly property string mode: win.cardShown ? "expanded" : (win.alertShown !== null ? "alert" : (win.bubbleShown ? "split" : "compact"))
+  readonly property string mode: win.cardShown ? "expanded" : (win.alertShown !== null ? "alert" : "compact")
   readonly property bool notch: Presentation.surface(win.geom.hasCutout, win.mode) === "notch"
   readonly property int dotCount: (win.island && win.island.micInUse ? 1 : 0) + (win.island && win.island.cameraInUse ? 1 : 0)
   // The compact target: a discrete size from the content, never the animating
   // width, so the hot zone only moves when content or state commits (KTD2).
   readonly property var target: Presentation.compact(win.geom, pill.wantEar,
-    { bubble: win.bubbleShown, dots: win.dotCount, media: win.mediaTop, screenWidth: win.screen ? win.screen.width : 0 })
+    { dots: win.dotCount, media: win.mediaTop, screenWidth: win.screen ? win.screen.width : 0 })
   readonly property var alertSize: Presentation.alertSize(win.geom)
   readonly property var zoneRaw: Zone.rect(win.zone, win.geom, win.target, win.zoneCardH)
-  readonly property var zoneRect: win.shifted(win.zoneRaw)
+  // Input only while the card is open; the closed pill's input is the bar widget's.
+  readonly property var zoneRect: win.zone === "card" ? win.shifted(win.zoneRaw) : ({ x: 0, y: 0, width: 0, height: 0 })
 
   // ---- media on top: album art tint (R13) ----
   readonly property bool mediaTop: win.layout.top !== null && win.layout.top.id === "media"
@@ -189,22 +258,16 @@ PanelWindow {
     var c = Tint.pick(colors, { r: surface.r, g: surface.g, b: surface.b })
     return c ? Qt.rgba(c.r, c.g, c.b, 1) : fallback
   }
-  // Most saturated art color that reads on the card, else the theme accent;
-  // and the same pick against the black notch pill, else the pill's text color.
+  // Most saturated art color that reads on the card, else the theme accent.
   readonly property color mediaTint: win.pickTint(artTint.colors, Commons.Color.popups.background, Commons.Color.accent)
-  readonly property color mediaPillTint: win.pickTint(artTint.colors, Qt.rgba(0, 0, 0, 1), win.pillText)
-  // Pill text on the black notch surface: the theme's popup text when it reads
-  // on black, else the theme background (light themes).
-  readonly property color pillText: !win.geom.hasCutout ? Commons.Color.popups.text
-    : (Presentation.textOnBlack(Commons.Color.popups.text, Commons.Color.popups.background) === "text"
-       ? Commons.Color.popups.text : Commons.Color.popups.background)
 
   // ---- background blur (KTD9) ----
   // `glass` lowers the capsule surface alpha to the Edge.js floor so a compositor
-  // blur rule can show through. Cutout screens stay opaque. Island never reads
-  // or writes Hyprland config; the rule is documented in the README.
+  // blur rule can show through, on every screen; only the notch-fused body
+  // stays opaque. Island never reads or writes Hyprland config; the rule is
+  // documented in the README.
   readonly property real surfaceAlpha: Edge.surfaceAlpha(win.island && win.island.settings ? win.island.settings.glass === true : false,
-                                                        win.geom.hasCutout)
+                                                        win.bodyNotch)
 
   // ---- edge light (KTD10, R20) ----
   // Edge.js maps the top activity, the working-agent count and the newest alert id
@@ -236,7 +299,7 @@ PanelWindow {
     interval: 700
     onTriggered: win.refreshEdge()
   }
-  // Drawn on the compact family (pill, split, alert), never on the open card, and not under fullscreen.
+  // Drawn on the compact family (pill, alert), never on the open card, and not under fullscreen.
   readonly property bool edgeVisible: win.edge.mode !== "off" && win.slot !== "card" && !win.fullscreenNow
 
   // ---- one morphing body (KTD5) ----
@@ -256,7 +319,6 @@ PanelWindow {
   property string slot: "pill"
   property string bodySlot: "pill"      // the slot the body colour follows (flips when the spring starts)
   property bool contentOn: true
-  property bool pillOn: true
   property bool unsettled: false
   property real bodyW: 0
   property real bodyH: 0
@@ -308,7 +370,6 @@ PanelWindow {
     if (w.slot !== prev.slot) {
       win.slot = w.slot
       win.contentOn = false
-      if (w.slot === "alert" || prev.slot === "alert") win.pillOn = false
       name = w.slot === "pill" ? "close" : (prev.slot === "alert" ? "resize" : "open")
       // Close: content leaves first (90 ms), then the close spring (R5).
       if (w.slot === "pill" && prev.slot !== "pill") { win.waitThen(w, name, 90); return }
@@ -361,7 +422,6 @@ PanelWindow {
 
   function reveal() {
     win.contentOn = true
-    win.pillOn = win.slot !== "alert"
     if (win.pageWait) { win.pageWait = false; win.shownPage = win.page }
   }
 
@@ -422,17 +482,18 @@ PanelWindow {
   mask: Region { item: hotZone }
 
   // ---- event plumbing ----
-  // A compact click on the pill or bubble showing `activity`. A notification
-  // banner opens the Inbox page; a refused click (fullscreen) must not leave
-  // the next open on Inbox.
+  // A compact click on the pill showing `activity`, in either capsule: it
+  // opens the activity's own page. A refused click (fullscreen) must not leave
+  // the next open on that page.
   function clickOpening(activity) {
-    var inbox = !!activity && activity.id === "notification"
-    if (inbox) win.page = "inbox"
+    var target = Presentation.splitTarget(activity)
+    if (target !== "home") win.page = target
     win.send("click")
-    if (inbox && !win.cardShown) win.page = "home"
+    if (target !== "home" && !win.cardShown) win.page = "home"
   }
 
   function send(event) {
+    if (!win.cardShown) win.refreshAnchor()
     var r = Hover.step(win.model, event, win.island ? win.island.settings : null)
     win.model = r.model
     if (r.timer > 0) {
@@ -449,7 +510,7 @@ PanelWindow {
     id: hoverTimer
     interval: 1000 // always overwritten by send() before it starts
     repeat: false
-    onTriggered: win.send({ type: "timer", hovered: hoverHandler.hovered,
+    onTriggered: win.send({ type: "timer", hovered: win.anyHover,
                             moving: Intent.moving(win.motion, Date.now()) })
   }
 
@@ -469,14 +530,28 @@ PanelWindow {
   // the window the owner was typing in (KTD4).
   function unfocus() { win.send("unfocus") }
 
+  // The bar pill's main capsule in the hot-zone frame whose screen-local
+  // origin is (ox, oy); without a widget, the virtual pill at the frame's top.
+  function barPillRect(ox, oy) {
+    var item = win.barItem
+    if (!item || typeof item.mapToItem !== "function") return Zone.rect("pill", win.geom)
+    var p = item.mapToItem(null, 0, 0)
+    var r = Geom.barRect(item.barPosition, win.screen.width, win.screen.height, item.barThickness,
+                         { x: p.x, y: p.y, width: item.mainWidth, height: item.height })
+    return { x: r.x - ox, y: r.y - oy, width: r.width, height: r.height }
+  }
+
   function snapshot() {
+    // Where the next open would drop from, not where the last one did.
+    if (!win.cardShown && win.alertShown === null) win.refreshAnchor()
     // The reply keeps the hot-zone frame (Zone.js), so IPC consumers see the same numbers as before.
     var s = Zone.snapshot(win.screen.name, win.model, win.zoneRaw)
     s.zone = win.zone
     s.hidden = win.fullscreenNow
-    s.origin = { x: win.screen.x + (win.screen.width - win.zoneWin.width) / 2, y: win.screen.y }
+    var ox = win.leftMargin + win.zoneDX
+    s.origin = { x: win.screen.x + ox, y: win.screen.y + win.barInset }
     s.window = win.zoneWin
-    s.pillRect = Zone.rect("pill", win.geom)
+    s.pillRect = win.barPillRect(ox, win.barInset)
     s.cardRect = Zone.rect("card", win.geom, null, win.zoneCardH)
     s.mediaTint = win.mediaTop || win.musicOpen ? String(win.mediaTint) : ""
     var pin = card.pinCenter()
@@ -488,7 +563,7 @@ PanelWindow {
     s.second = win.layout.second ? win.layout.second.id : ""
     s.held = win.hold.ids
     s.presentation = { mode: win.mode, surface: win.notch ? "notch" : "theme", pillWidth: win.target.width,
-                       earWidth: win.target.earWidth, bubble: win.bubbleShown }
+                       earWidth: win.target.earWidth }
     s.alert = win.alertShown ? { kind: win.alertShown.kind, title: win.alertShown.title } : null
     return s
   }
@@ -513,14 +588,7 @@ PanelWindow {
 
     HoverHandler {
       id: hoverHandler
-      onHoveredChanged: {
-        if (!hovered) win.motion = []
-        win.send(hovered ? "enter" : "leave")
-      }
-      // Motion samples only while arming: that is the one state whose timer
-      // reads them, so an open card costs nothing per pointer move.
-      onPointChanged: if (hovered && win.model.state === "arming")
-        win.motion = Intent.add(win.motion, point.position.x, point.position.y, Date.now())
+      onHoveredChanged: win.syncHover()
     }
 
     // File drops on the pill (KTD12). Accepts any drag over the hot zone and
@@ -549,6 +617,16 @@ PanelWindow {
       readonly property string uiFont: Fonts.family(win.island && win.island.settings ? win.island.settings.sansFont !== false : true,
                                                     Commons.Style.font.family, Qt.fontFamilies())
 
+      // Reads the track art's colors. Outside the body, which hides at rest,
+      // because a Canvas that is not visible never paints: the bar pill's tint
+      // needs it while the card is closed. Almost transparent (ArtTint.qml).
+      ArtTint {
+        id: artTint
+        x: (stage.width - width) / 2
+        y: win.topInset
+        source: win.mediaArt
+      }
+
       // The one body. Its size comes from the springs above; there is no
       // clip, because content only shows once the body has settled.
       Item {
@@ -557,13 +635,11 @@ PanelWindow {
         y: win.topInset
         width: win.bodyW
         height: win.bodyH
+        // The resting pill is the bar widget's; the body shows only while it
+        // grows into, or rests as, the card or an alert.
+        visible: win.slot !== "pill" || win.unsettled
         readonly property real cornerR: Tokens.radius(body.height)
 
-        // Reads the track art's colors; hidden under the background below.
-        ArtTint {
-          id: artTint
-          source: win.mediaArt
-        }
 
         // The outline (Shape.js): concave ears and a flat top on a cutout
         // screen, a four-corner capsule otherwise. Pure black on a notch
@@ -592,24 +668,17 @@ PanelWindow {
           }
         }
 
-        // The open Now Playing card is washed with the art color, strongest at
-        // the top. Only when art colors were read, never the bare theme accent.
-        Shape {
+        // The open Now Playing card is washed with the art color (ArtWash.qml).
+        ArtWash {
           x: -outline.g.inset
-          preferredRendererType: Shape.CurveRenderer
-          opacity: win.mode === "expanded" && win.musicOpen && artTint.colors.length > 0 ? 1 : 0
-          visible: opacity > 0.01
-          Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(240) } }
-
-          ShapePath {
-            strokeWidth: -1
-            fillGradient: LinearGradient {
-              x1: 0; y1: 0; x2: 0; y2: body.height
-              GradientStop { position: 0.0; color: Qt.alpha(win.mediaTint, 0.26) }
-              GradientStop { position: 1.0; color: Qt.alpha(win.mediaTint, 0.06) }
-            }
-            PathSvg { path: outline.fillPath }
-          }
+          width: body.width
+          height: body.height
+          path: outline.fillPath
+          source: win.mediaArt
+          colors: artTint.colors
+          surface: win.bodyNotch ? Qt.rgba(0, 0, 0, 1) : Commons.Color.popups.background
+          surfaceAlpha: win.surfaceAlpha
+          shown: win.mode === "expanded" && win.musicOpen
         }
 
         Pill {
@@ -618,23 +687,21 @@ PanelWindow {
           y: 0
           width: win.target.width
           height: win.target.height
-          opacity: win.pillOn ? 1 : 0
-          visible: opacity > 0.01
+          // Measured for the compact target only; the bar widget draws the pill.
+          opacity: 0
+          visible: false
           now: win.island ? win.island.now : new Date()
           earWidth: win.target.earWidth
           textWidth: win.target.textWidth
           dotSlot: win.target.dotSlot
           cameraWidth: win.geom.cameraWidth
-          textColor: win.notch ? win.pillText : Commons.Color.popups.text
           // On the black notch pill the art color is picked against black.
-          tint: win.notch ? win.mediaPillTint : win.mediaTint
           topActivity: win.layout.top
           dnd: win.island ? win.island.dndOn : false
           unread: win.island ? win.island.messages.live === true : false
           weather: win.island ? win.island.pillWeather : ""
           micInUse: win.island ? win.island.micInUse : false
           cameraInUse: win.island ? win.island.cameraInUse : false
-          Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(win.pillOn ? 120 : 90) } }
         }
 
         AlertView {
@@ -733,32 +800,7 @@ PanelWindow {
           }
         }
 
-        // A click on the compact pill opens the card without pinning; the
-        // Card handles its own clicks.
-        TapHandler {
-          enabled: !win.cardShown
-          onTapped: win.clickOpening(win.layout.top)
-        }
-      }
-
-      // The split presentation's detached bubble (KTD6), right of the pill.
-      // It shows only while the body rests at the compact size.
-      Bubble {
-        x: (stage.width - win.target.width) / 2 + (win.target.bubble ? win.target.bubble.offset : win.target.width)
-        y: win.topInset
-        width: win.geom.compactHeight
-        height: win.geom.compactHeight
-        opacity: win.bubbleShown && win.slot === "pill" && win.contentOn ? 1 : 0
-        visible: opacity > 0.01
-        activity: win.layout.second
-        notch: win.geom.hasCutout
-        textColor: win.pillText
-        Behavior on opacity { NumberAnimation { duration: Commons.Style.duration(160) } }
-        onClicked: {
-          // Seed the held order so the card opens with this activity on top.
-          if (win.layout.second) win.hold.ids = [String(win.layout.second.id)]
-          win.clickOpening(win.layout.second)
-        }
+        // Compact-pill clicks arrive from the bar widget (clickOpening).
       }
     }
   }

@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Recent text clips for Island's Clipboard section, through the owner's CopyQ plugin.
+
+`island-clipboard list` prints {"ok", "rows": [{index, fp, text}]}: the three
+newest text rows from lukedaduke.copyq's copyq-list.py, which already moves
+API-key shaped clips into its encrypted hot vault. Hot-vault and non-text rows
+are dropped, and so are token-shaped clips that filter can miss (JWTs, key
+prefixes, long unbroken hex or base64), because the section shows on hover.
+
+Hidden clips (application/x-copyq-hidden) are dropped too. copyq-list.py does
+not report a row's formats, so they are read here with one read-only
+`copyq eval`, matched by fingerprint. When that read fails nothing is listed.
+
+`island-clipboard copy <index> <fp>` copies that clip back through the
+plugin's fingerprint-checked copyq-activate.sh; a clip that changed since the
+list was read copies nothing ({"ok": false, "stale": true}).
+
+Island never edits the CopyQ plugin; it runs its two helpers and that read.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROWS = 3
+FETCH = 10
+MAX_FETCH = 200   # copyq-list.py's own cap
+TEXT_MAX = 200
+HIDDEN_MIME = "application/x-copyq-hidden"
+FP_RE = re.compile(r"^[ti][0-9a-f]+:[0-9]+$")
+# Prints the indices of WANT ([[index, fp]]) whose clip is still the listed one
+# and is not hidden. fp is the same FNV-1a32 copyq-list.py computes.
+VISIBLE_SCRIPT = r"""
+function fp(t) {
+  var h = 2166136261;
+  for (var i = 0; i < t.length; ++i) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return "t" + h.toString(16) + ":" + t.length;
+}
+var want = WANT;
+tab("&clipboard");
+var ok = [];
+for (var i = 0; i < want.length; ++i) {
+  var n = want[i][0];
+  if (str(read("?", n)).split("\n").indexOf("HIDDEN") >= 0) continue;
+  if (fp(str(read(n))) === want[i][1]) ok.push(n);
+}
+print(JSON.stringify(ok));
+""".replace("HIDDEN", HIDDEN_MIME)
+# Token-shaped clips the CopyQ plugin's own filter can miss (JWTs, key
+# prefixes, long unbroken hex or base64): shown on hover, so never listed.
+TOKEN_RES = (
+    re.compile(r"\beyJ[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:sk|pk|rk|ghp|gho|ghs|xox[abp]|glpat|AKIA)[-_]?[A-Za-z0-9_-]{16,}"),
+    re.compile(r"^\s*[0-9a-fA-F]{32,}\s*$"),
+    re.compile(r"^\s*[A-Za-z0-9+/_.-]{40,}={0,2}\s*$"),
+    re.compile(r"^\s*[A-Za-z0-9+/_-]{32,}={0,2}\s*$"),
+)
+
+
+def token_shaped(text: str) -> bool:
+    return any(r.search(text) for r in TOKEN_RES)
+
+
+def plugin_bin() -> Path:
+    return Path.home() / ".config/omarchy/plugins/lukedaduke.copyq/bin"
+
+
+def emit(obj) -> int:
+    print(json.dumps(obj))
+    return 0
+
+
+def rows_from(entries) -> list:
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict) or e.get("type") != "text":
+            continue
+        # Only clipboard history: hot-vault and pinned rows live in other tabs,
+        # and copy-back addresses the clipboard tab by index.
+        if e.get("pinned") is True or str(e.get("tab") or "&clipboard") != "&clipboard":
+            continue
+        text = str(e.get("text") or "")
+        fp = str(e.get("fp") or "")
+        try:
+            index = int(e.get("index"))
+        except (TypeError, ValueError):
+            continue
+        if not text.strip() or index < 0 or not FP_RE.match(fp) or token_shaped(text):
+            continue
+        out.append({"index": index, "fp": fp, "text": text[:TEXT_MAX]})
+    return out
+
+
+def visible(rows: list):
+    """The rows that are not hidden in CopyQ; None when that cannot be read."""
+    if not rows:
+        return []
+    script = VISIBLE_SCRIPT.replace("WANT", json.dumps([[r["index"], r["fp"]] for r in rows]))
+    try:
+        r = subprocess.run([os.environ.get("COPYQ_BIN", "/usr/bin/copyq"), "eval", "--", script],
+                           check=False, capture_output=True, text=True, timeout=3)
+        ok = json.loads(r.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    if r.returncode != 0 or not isinstance(ok, list):
+        return None
+    return [row for row in rows if row["index"] in ok]
+
+
+def fetch(helper: Path, limit: int):
+    """copyq-list.py's payload, or None when it did not answer ok."""
+    try:
+        r = subprocess.run([sys.executable, str(helper), str(limit)], check=False, capture_output=True, text=True, timeout=5)
+        data = json.loads(r.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+    return data if isinstance(data, dict) and data.get("ok") is True else None
+
+
+def list_rows() -> int:
+    helper = plugin_bin() / "copyq-list.py"
+    if not helper.is_file():
+        return emit({"ok": False, "rows": []})
+    data = fetch(helper, FETCH)
+    if data is None:
+        return emit({"ok": False, "rows": []})
+    # The helper's limit counts pinned rows first, so ask again with room for
+    # them; otherwise ten pins leave a single history row.
+    pins = data.get("pinCount")
+    if isinstance(pins, int) and pins > 0:
+        data = fetch(helper, min(FETCH + pins, MAX_FETCH)) or data
+    rows = visible(rows_from(data.get("entries")))
+    if rows is None:
+        return emit({"ok": False, "rows": []})
+    return emit({"ok": True, "rows": rows[:ROWS]})
+
+
+def copy_row(index: str, fp: str) -> int:
+    if not re.fullmatch(r"[0-9]{1,6}", index) or not FP_RE.match(fp):
+        return emit({"ok": False})
+    helper = plugin_bin() / "copyq-activate.sh"
+    if not helper.is_file():
+        return emit({"ok": False})
+    try:
+        r = subprocess.run([str(helper), "--copy-only", "--index", index, "--fp", fp], check=False,
+                           capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.TimeoutExpired):
+        return emit({"ok": False})
+    if r.returncode == 3:
+        return emit({"ok": False, "stale": True})
+    return emit({"ok": r.returncode == 0})
+
+
+def main(argv) -> int:
+    if len(argv) >= 2 and argv[1] == "list":
+        return list_rows()
+    if len(argv) == 4 and argv[1] == "copy":
+        return copy_row(argv[2], argv[3])
+    return emit({"ok": False})
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

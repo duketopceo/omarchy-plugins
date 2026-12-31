@@ -17,14 +17,12 @@ Item {
     width: parent.width
     spacing: Commons.Style.spacing.sm
 
-    Txt {
+    Icon {
       visible: note.glyph !== ""
-      width: parent.width
-      horizontalAlignment: Text.AlignHCenter
-      icon: true
-      kind: "caption"
-      font.pixelSize: Commons.Style.font.iconLarge
-      text: note.glyph
+      anchors.horizontalCenter: parent.horizontalCenter
+      glyph: note.glyph
+      size: Commons.Style.font.iconLarge
+      color: Commons.Color.muted
     }
     Txt {
       width: parent.width

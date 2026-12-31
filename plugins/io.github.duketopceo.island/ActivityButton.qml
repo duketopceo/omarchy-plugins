@@ -4,7 +4,8 @@ import "Tint.js" as Tint
 import "Tokens.js" as Tokens
 import "Icons.js" as Icons
 
-// One activity control: a glyph or short label in a filled capsule chip, built
+// One activity control: a glyph or short label in a filled capsule chip, or an
+// icon (`glyph`) before a label, built
 // on HoverButton (hover, pressed, cursor, hint). A control whose capability is
 // off is disabled: dimmed, no hover, no hint. Clicking never raises the card's
 // keyboard focus (KTD4); the parent only receives `clicked`.
@@ -12,6 +13,8 @@ HoverButton {
   id: btn
 
   property string label: ""
+  // Drawn before the label text.
+  property string glyph: ""
   property bool available: true
   property bool emphasized: false
   property color accent: Commons.Color.accent
@@ -30,7 +33,7 @@ HoverButton {
   radius: Tokens.radius(btn.height)
   readonly property bool drawnIcon: Icons.lookup(btn.label) !== null
   implicitWidth: btn.drawnIcon ? Commons.Style.spacing.controlHeight
-    : Math.max(Commons.Style.spacing.controlHeight, labelText.implicitWidth + Commons.Style.spacing.huge)
+    : Math.max(Commons.Style.spacing.controlHeight, content.implicitWidth + Commons.Style.spacing.huge)
   implicitHeight: Commons.Style.spacing.controlHeight
 
   Icon {
@@ -41,12 +44,25 @@ HoverButton {
     anchors.centerIn: parent
   }
 
-  Txt {
-    id: labelText
+  Row {
+    id: content
     visible: !btn.drawnIcon
-    kind: "label"
-    text: btn.label
-    color: btn.emphasized ? btn.labelInk : Commons.Color.popups.text
     anchors.centerIn: parent
+    spacing: Commons.Style.spacing.sm
+
+    Icon {
+      visible: btn.glyph !== ""
+      glyph: btn.glyph
+      size: Commons.Style.font.body
+      color: labelText.color
+      anchors.verticalCenter: parent.verticalCenter
+    }
+    Txt {
+      id: labelText
+      kind: "label"
+      text: btn.label
+      color: btn.emphasized ? btn.labelInk : Commons.Color.popups.text
+      anchors.verticalCenter: parent.verticalCenter
+    }
   }
 }
