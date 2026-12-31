@@ -43,6 +43,7 @@ def test_hold_exits_on_unplug(tmp_path, monkeypatch, capsys):
 
     def sleeper(s):
         calls["n"] += 1
+        assert calls["n"] <= 10, "hold did not disarm after unplug"
         if calls["n"] == 2:
             f.write_text("0\n")
         real_sleep(s)

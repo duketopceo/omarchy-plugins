@@ -298,7 +298,8 @@ Panel {
 
         Text {
           width: parent.width
-          text: "Disarms when unplugged"
+          text: "If armed on AC, disarms when unplugged"
+          wrapMode: Text.WordWrap
           textFormat: Text.PlainText
           color: root.dim
           font.family: root.fontFamily; font.pixelSize: Style.font.caption
