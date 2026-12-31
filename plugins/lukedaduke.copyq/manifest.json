@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "lukedaduke.copyq",
   "name": "CopyQ Clipboard",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "lukedaduke",
   "license": "MIT",
   "description": "Paste-like Omarchy clipboard overlay backed by CopyQ — one centered history window, pins, images, content-addressed actions; CopyQ owns storage and MCP",

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import stat
 import subprocess
@@ -14,27 +13,6 @@ from typing import Callable
 SYSTEMCTL = "/usr/bin/systemctl"
 UNIT = "omarchy-fan-daemon.service"
 DAEMON = "/usr/lib/omarchy-fan/omarchy-fan-daemon"
-
-
-def needs_recovery(state_dir: Path) -> bool:
-    """Fail closed when recorded fan ownership cannot be established."""
-    fan_dir = state_dir.parent / "omarchy-fan"
-    if not fan_dir.exists() and not fan_dir.is_symlink():
-        return False
-    if fan_dir.is_symlink() or fan_dir.stat().st_uid != os.geteuid():
-        return True
-    if (fan_dir / "running").exists() or (fan_dir / "running").is_symlink():
-        return True
-    target_file = fan_dir / "controlled-targets.json"
-    if target_file.is_symlink() or not target_file.is_file():
-        return True
-    if target_file.stat().st_uid != os.geteuid() or target_file.stat().st_size > 4096:
-        return True
-    try:
-        targets = json.loads(target_file.read_text())
-    except (OSError, ValueError):
-        return True
-    return not isinstance(targets, list) or bool(targets)
 
 
 def handle(phase: str, state_dir: Path, run: Callable = subprocess.run) -> int:
@@ -55,9 +33,8 @@ def handle(phase: str, state_dir: Path, run: Callable = subprocess.run) -> int:
                 elif state.stdout.strip() not in ("dead", "failed"):
                     return 1
             if active == 3:
-                if needs_recovery(state_dir):
-                    if run([DAEMON, "handback"], timeout=15, check=False).returncode != 0:
-                        return 1
+                if run([DAEMON, "handback"], timeout=15, check=False).returncode != 0:
+                    return 1
                 if marker.exists():
                     if state_dir.is_symlink() or marker.is_symlink() or state_dir.stat().st_uid != os.geteuid() or marker.stat().st_uid != os.geteuid():
                         return 1
@@ -76,10 +53,9 @@ def handle(phase: str, state_dir: Path, run: Callable = subprocess.run) -> int:
             os.close(fd)
             should_restore = True
             stopped = run([SYSTEMCTL, "stop", UNIT], timeout=15, check=False).returncode == 0
-            # A clean stop with no recorded targets needs no hardware writes;
-            # this also permits sleep on unsupported, never-controlled devices.
-            verified = stopped and (not needs_recovery(state_dir) or
-                                    run([DAEMON, "handback"], timeout=15, check=False).returncode == 0)
+            # handback fails unless firmware control is confirmed; it writes
+            # nothing on a machine whose fans were never driven.
+            verified = stopped and run([DAEMON, "handback"], timeout=15, check=False).returncode == 0
             if not verified:
                 # A failed pre-sleep unit does not receive ExecStop. Restore the
                 # prior service state now, and keep the marker if restart fails.

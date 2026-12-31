@@ -127,7 +127,8 @@ class Check:
     @staticmethod
     def pill_point(s: dict) -> tuple[float, float]:
         o, r = s["origin"], s["pillRect"]
-        return o["x"] + r["x"] + r["width"] / 2, o["y"] + min(10.0, r["height"] / 2)
+        # The bar pill, outside the window: r["y"] is negative under a top bar.
+        return o["x"] + r["x"] + r["width"] / 2, o["y"] + r["y"] + min(10.0, r["height"] / 2)
 
     @staticmethod
     def card_point(s: dict) -> tuple[float, float]:
@@ -239,7 +240,7 @@ class Check:
         if not got["flags"]["focused"]:
             raise Mismatch(f"{name}: AE5 card click did not set focused: {got['flags']}")
         time.sleep(0.3)
-        self.move(*self.pill_point(s), steps)  # pointer back inside the card, on the pill strip
+        self.move(*self.pill_point(s), steps)  # pointer back on the bar pill
         time.sleep(0.1)
         self.escape()
         self.expect(name, "AE5 Esc closes", "closed", within=0.5)

@@ -105,6 +105,12 @@ This umbrella stays the authoring catalog — edit here, then `git subtree push 
 
 See [docs/UPSTREAM.md](docs/UPSTREAM.md).
 
+### CI and marketplace listings
+
+Umbrella [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs manifest and release gates on every PR, plus a **marketplace drift** job that compares `listingValidatedCommit` in [omacom/omarchy-plugin-marketplace](https://github.com/omacom/omarchy-plugin-marketplace) against each listed plugin’s default-branch HEAD. When they differ, the job fails and writes a step summary with a link to the [verify-plugin issue template](https://github.com/omacom/omarchy-plugin-marketplace/issues/new?template=verify-plugin.yml); promotion still requires maintainer **`approved-and-verified`**.
+
+Per-plugin public repos can call [`.github/workflows/standalone-plugin.yml`](.github/workflows/standalone-plugin.yml) (reusable `workflow_call`) to run the same root `manifest.json` checks without installing the `omarchy` CLI. Merge the umbrella workflow to `main` before standalone callers reference it.
+
 ## Docs
 
 - Plugin trust/reliability rules: [`docs/PLUGIN_CONTRACT.md`](docs/PLUGIN_CONTRACT.md)

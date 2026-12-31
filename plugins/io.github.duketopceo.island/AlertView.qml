@@ -36,20 +36,18 @@ Item {
         var r = Math.min(width, height) / 2 - 3
         ctx.lineWidth = 4
         ctx.lineCap = "round"
-        ctx.strokeStyle = Qt.rgba(view.textColor.r, view.textColor.g, view.textColor.b, 0.25)
+        ctx.strokeStyle = Qt.rgba(view.textColor.r, view.textColor.g, view.textColor.b, Commons.Style.selectedFillAlpha)
         ctx.beginPath(); ctx.arc(width / 2, height / 2, r, 0, Math.PI * 2); ctx.stroke()
         ctx.strokeStyle = view.accent
         ctx.beginPath(); ctx.arc(width / 2, height / 2, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ring.level); ctx.stroke()
       }
     }
 
-    Text {
+    Icon {
       anchors.centerIn: parent
-      textFormat: Text.PlainText
-      text: view.alert ? view.alert.glyph : ""
+      glyph: view.alert ? view.alert.glyph : ""
       color: view.hasLevel ? view.accent : view.textColor
-      font.family: Commons.Style.font.family
-      font.pixelSize: view.hasLevel ? Commons.Style.font.body : Commons.Style.font.displayLarge
+      size: view.hasLevel ? Commons.Style.font.body : Commons.Style.font.displayLarge
     }
   }
 
@@ -63,15 +61,14 @@ Item {
 
     Txt {
       width: parent.width
-      kind: "heading"
+      kind: "title"
       text: view.alert ? view.alert.title : ""
       color: view.textColor
     }
     Txt {
       width: parent.width
+      kind: "caption"
       text: view.alert ? view.alert.detail : ""
-      color: view.textColor
-      opacity: 0.8
     }
   }
 }

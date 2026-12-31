@@ -97,8 +97,33 @@ function compute(probe, screen, override) {
   }
 }
 
+// Left margin for a window of `winWidth` centred on `centerX` (screen-local
+// px, the bar widget's middle), clamped so the window stays on a screen
+// `screenWidth` wide (0.8.0: the card drops from the bar pill).
+function anchorLeft(centerX, winWidth, screenWidth) {
+  var w = Math.max(0, Number(winWidth) || 0)
+  var sw = Math.max(0, Number(screenWidth) || 0)
+  var cx = Number(centerX)
+  if (!isFinite(cx)) cx = sw / 2
+  return Math.max(0, Math.min(Math.round(cx - w / 2), Math.max(0, Math.round(sw - w))))
+}
+
+// Top margin that drops the window below a shown top bar `thickness` deep.
+function barInset(position, hidden, thickness) {
+  return position === "top" && !hidden ? Math.max(0, Math.round(_num(thickness))) : 0
+}
+
+// A rect in the bar surface's coordinates, moved to screen-local ones: a bottom
+// or right bar's surface does not start at the screen origin.
+function barRect(position, screenWidth, screenHeight, thickness, r) {
+  return { x: r.x + (position === "right" ? _num(screenWidth) - _num(thickness) : 0),
+           y: r.y + (position === "bottom" ? _num(screenHeight) - _num(thickness) : 0),
+           width: r.width, height: r.height }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
+    anchorLeft: anchorLeft, barInset: barInset, barRect: barRect,
     COMPACT_H: COMPACT_H, COMPACT_MIN_W: COMPACT_MIN_W, EAR_CAP: EAR_CAP,
     SCREEN_MARGIN: SCREEN_MARGIN, CARD_W: CARD_W, CARD_H: CARD_H,
     VIRTUAL_CAMERA_W: VIRTUAL_CAMERA_W,

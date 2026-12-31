@@ -19,7 +19,7 @@ from pathlib import Path
 DEADLINE_SECONDS = 4
 TOOLS = ["wordink", "herdr-app", "snapdex-ctl", "blip", "cliphist", "wl-copy",
          "wpctl", "tailscale", "nordvpn", "dayflow", "notify-send",
-         "omarchy-capture-screenrecording", "omarchy-toggle-notification-silencing"]
+         "omarchy-capture-screenrecording", "omarchy-toggle-notification-silencing", "omarchy-reminder"]
 CUTOUTS = "usr/share/omarchy-platform/display-cutouts.json"
 COMPATIBLE = "proc/device-tree/compatible"
 

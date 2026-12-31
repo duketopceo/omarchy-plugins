@@ -1,12 +1,15 @@
 import QtQuick 6.11
 import Quickshell.Widgets
 import qs.Commons as Commons
+import "Glyphs.js" as Glyphs
+import "Tokens.js" as Tokens
+import "Geom.js" as Geom
 
 // Shots: the captioned screenshots as a grid of rounded thumbnails, newest
 // first, as many as fit the card's fixed height (two rows of four). Each
 // thumbnail is decoded small and asynchronously; clicking one opens the
 // picture through the root's openShot(), which re-checks the name. The caption
-// is the hover hint. With none, one centered empty line.
+// is the hover hint. With none, the empty state.
 Item {
   id: page
 
@@ -16,35 +19,20 @@ Item {
   readonly property int cols: 4
   readonly property int cap: 8
   readonly property int gap: Commons.Style.spacing.lg
-  readonly property int rowH: Commons.Style.spacing.controlHeight
-  readonly property int tileH: Commons.Style.space(88)
+  readonly property int tileH: Tokens.tileHeight(3)
   readonly property var rows: page.island ? page.island.shotRows : []
-  readonly property int total: page.island && page.island.shots ? page.island.shots.total : 0
 
   function count() { return Math.min(page.cap, page.rows.length) }
   function heightFor(n) {
-    if (n <= 0) return page.rowH + page.gap
+    if (n <= 0) return Tokens.tileHeight(3)
     var r = Math.ceil(n / page.cols)
-    return page.rowH + page.gap + r * page.tileH + (r - 1) * page.gap
+    return r * page.tileH + (r - 1) * page.gap
   }
 
   Column {
     width: parent.width
     spacing: page.gap
     visible: page.rows.length > 0
-
-    Item {
-      width: parent.width
-      height: page.rowH
-
-      Txt {
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        kind: "caption"
-        text: page.total + " captioned screenshots"
-      }
-    }
 
     Grid {
       id: grid
@@ -65,8 +53,8 @@ Item {
           ClippingRectangle {
             id: frame
             anchors.fill: parent
-            radius: Commons.Style.cornerRadius + Commons.Style.spacing.xxl
-            color: Qt.alpha(Commons.Color.popups.text, 0.06)
+            radius: Tokens.plateRadius(Tokens.radius(Geom.CARD_H), Commons.Style.spacing.huge)
+            color: Qt.alpha(Commons.Color.popups.text, Commons.Style.normalFillAlpha)
 
             Image {
               anchors.fill: parent
@@ -96,7 +84,9 @@ Item {
   EmptyNote {
     visible: page.rows.length === 0
     width: parent.width
-    height: page.rowH + page.gap
+    height: Tokens.tileHeight(3)
+    glyph: Glyphs.GLYPHS.camera
     text: "No captioned screenshots yet"
+    hint: "Take one with the screenshot binds and it appears here"
   }
 }

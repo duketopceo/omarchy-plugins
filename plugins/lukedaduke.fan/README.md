@@ -38,6 +38,17 @@ cd packaging/omarchy-fan-helper && yay -Bi .
 sudo systemctl enable --now omarchy-fan-daemon.service
 ```
 
+### Aurora 7.3 on M1 Max MacBookPro18,2
+
+The package includes an opt-in device-tree overlay for board `t6001-j316c`.
+To enable manual fan control on that board, add `lukedaduke-fan-control` as
+its own line in `/etc/omarchy-mac-boot/dtb-overlays.opt-in`, run
+`sudo update-m1n1`, and reboot. The helper reports read-only when the kernel
+or firmware refuses fan control. Verify that both fans respond after reboot.
+Other boards are unaffected by this overlay. If a kernel changes either fan
+node path, Omarchy may leave the board device tree unmodified, including other
+overlays. Check boot diagnostics and update this overlay before upgrading.
+
 Installing the package replaces a hand-installed
 `/etc/systemd/system/omarchy-fan-daemon.service` that ran the daemon from a
 user-owned plugin folder, and starts the packaged unit in its place.
@@ -45,29 +56,34 @@ user-owned plugin folder, and starts the packaged unit in its place.
 How it behaves:
 
 - The helper polls `$XDG_RUNTIME_DIR/omarchy-fan/current_fan_mode` (written by
-  `bin/omarchy-fan-set`) every 2 s and applies the silent auto curve, a fixed
+  `bin/omarchy-fan-set`) every 2 s and applies the auto curve, a fixed
   preset, or the custom curve. It only reads from the user runtime directory.
+  Auto ramps gradually, reaches full speed at 88°C, and does not guarantee a
+  specific temperature under sustained load. At 90°C or if all temperature
+  readings are lost, the helper requests maximum speed immediately. On modern
+  macsmc kernels it also requires a readable chip sensor, and keeps the
+  override active until temperatures recover to 85°C.
 - Fixed presets (low/med/high) need a live shell: the panel writes
   `$XDG_RUNTIME_DIR/omarchy-fan/heartbeat` every 30 s (no process spawn), and a
-  preset older than 120 s without a heartbeat returns control to firmware.
+  preset older than 120 s without a heartbeat falls back to the auto curve.
   Screen lock does not stop the heartbeat.
-- When the helper stops, crashes, or is removed, it attempts to return fans to
-  firmware control. If a recorded fan disappears, the recovery record is retained;
-  check the reported hand-back result before assuming firmware has control.
+- Whenever the helper stops, crashes, or is removed, the fans go back to
+  firmware control (`macsmc_hwmon` `fan_control=N`, `dell_smm`
+  `pwmN_enable=2`).
 - Control is offered only when the fan targets are actually writable; otherwise
   the badge shows `READ` and the mode buttons are hidden.
-- Target access does not prove the hardware accepts manual control. Status
-  distinguishes unverified controls from successful target writes and readback.
-  Some Dell systems have a write-only firmware switch, so their firmware
-  ownership cannot be independently verified. The helper leaves those systems
-  under firmware control and disables manual controls.
-- On Apple Silicon manual fan control requires both CPU/SoC and GPU temperature readings. If either is unavailable, or a fan write or hand-back cannot be verified, the helper reports control unavailable and attempts to return control to firmware.
-- The packaged systemd sleep dependency stops the helper before sleep and restarts it after resume when it was active. If hand-back fails, it blocks `sleep.target` and the standard systemd suspend service. This applies to sleep operations using that dependency. On kernels without the required `fan_control` interface, hand-back may remain unverified.
+- Every fan write is read back. A rejected write returns the fans to firmware;
+  so does a wrong read-back, except during the full-speed override, which keeps
+  control, reports the failure and retries every tick.
+- The package stops the helper before sleep, confirms the fans are back with
+  firmware, and restarts it after resume if it was running. If the hand-back
+  cannot be confirmed, `sleep.target` is blocked and the machine does not
+  suspend.
 - The helper never writes the ACPI platform profile; power-profiles-daemon
   owns power profiles.
 
 To remove fan control, remove the `omarchy-fan-helper` package (it stops the
-service and attempts to hand the fans back). Removing the plugin does not delete user fan
+service and hands the fans back). Removing the plugin does not delete user fan
 history or unrelated system services.
 
 ## Data and privacy

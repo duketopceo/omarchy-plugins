@@ -62,3 +62,21 @@ jobs:
 
       - name: Run tests
         run: python -m pytest tests/ -q
+
+  marketplace-drift:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+
+      - name: Compare marketplace listing SHAs vs upstream HEAD (warn)
+        if: github.event_name == 'pull_request'
+        run: python scripts/check-marketplace-drift.py --summary-file "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare marketplace listing SHAs vs upstream HEAD (fail on drift)
+        if: github.event_name != 'pull_request'
+        run: python scripts/check-marketplace-drift.py --summary-file "$GITHUB_STEP_SUMMARY" --fail-on-drift
