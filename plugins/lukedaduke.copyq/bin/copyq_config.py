@@ -15,6 +15,10 @@ DEFAULTS: dict = {
     "pinsTab": "Pins",
     "hotVault": True,
     "hotVaultTtlSecs": 30 * 60,
+    # Per-app paste chord overrides, keyed by window class or "tag:<name>".
+    # Values: "universal" (defer to Omarchy), an explicit chord like
+    # "CTRL SHIFT V", or "none" (copy only). See bin/copyq-paste.py.
+    "pasteApps": {},
 }
 
 
