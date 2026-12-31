@@ -158,8 +158,10 @@ Item {
   }
 
   // Hover over the second capsule does not open the card, so it stays
-  // clickable; the main capsule hovers as the 0.7.0 pill did.
-  readonly property bool overMain: hover.hovered && !(w.slots.second && hover.point.position.x >= body.secondX)
+  // clickable; the main capsule hovers as the 0.7.0 pill did. With the card
+  // open the whole widget counts, so leaving from either capsule closes it.
+  readonly property bool overMain: hover.hovered && (!(w.slots.second && hover.point.position.x >= body.secondX)
+                                                     || (w.win !== null && w.win.cardShown))
   onOverMainChanged: if (w.win) w.win.barHover(w.overMain)
   HoverHandler {
     id: hover

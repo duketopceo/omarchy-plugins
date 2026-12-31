@@ -29,7 +29,7 @@ def test_digest_takes_only_todays_events():
 
 def test_payload_uses_the_agendas_own_time_field():
     src = (PLUGIN / "Island.qml").read_text()
-    assert "Calendar.agenda(Digest.today(calendar.events, at), at, 10)" in src
+    assert "Calendar.agenda(Digest.today(calendar.events, at), at, 10, true)" in src
     assert "agenda.push({ title: ev[j].title, time: ev[j].time })" in src
     assert "ev[j].start" not in src
 

@@ -13,7 +13,7 @@ def test_wash_reads_the_art_picks_the_tint_and_dims_it():
     text = qml("ArtWash.qml")
     assert "ArtTint {" in text
     assert "Tint.pick(" in text
-    assert "Tint.washDim(" in text
+    assert "Tint.washDimStops(" in text
 
 
 def test_no_art_colours_means_no_wash():
@@ -38,5 +38,5 @@ def test_dim_measures_the_composited_body_and_the_caption_ink():
     text = qml("ArtWash.qml")
     assert "Tokens.captionColor(" in text
     assert "Tint.behind(" in text and "wash.surfaceAlpha" in text
-    assert re.search(r"Tint\.washDim\([^\n]*\[ink, \{ r: c\.r", text)
+    assert re.search(r"Tint\.washDimStops\([^;]*?\[ink, \{ r: c\.r", text)
     assert "surfaceAlpha: win.surfaceAlpha" in qml("IslandWindow.qml")

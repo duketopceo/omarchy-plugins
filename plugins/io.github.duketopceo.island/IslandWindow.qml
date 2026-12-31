@@ -118,7 +118,9 @@ PanelWindow {
     var cx = win.screen ? win.screen.width / 2 : 0
     if (win.barItem && typeof win.barItem.mapToItem === "function") {
       var pt = win.barItem.mapToItem(null, win.barItem.width / 2, 0)
-      if (pt && isFinite(pt.x)) cx = pt.x
+      if (pt && isFinite(pt.x))
+        cx = Geom.barRect(win.barItem.barPosition, win.screen.width, win.screen.height, win.barItem.barThickness,
+                          { x: pt.x, y: 0, width: 0, height: 0 }).x
     }
     win.anchorX = cx
   }

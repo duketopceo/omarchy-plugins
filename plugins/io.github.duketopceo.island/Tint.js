@@ -77,4 +77,16 @@ function washDim(artRgb, inks) {
   return hi
 }
 
-if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick, behind: behind, washDim: washDim, NO_DIM: NO_DIM }
+// washDim() for a gradient: the strictest answer over its end colours, which
+// bound the luminance of every colour between them. NO_DIM wins.
+function washDimStops(stops, inks) {
+  var out = 0
+  for (var i = 0; i < stops.length; i++) {
+    var d = washDim(stops[i], inks)
+    if (d === NO_DIM) return NO_DIM
+    out = Math.max(out, d)
+  }
+  return out
+}
+
+if (typeof module !== "undefined") module.exports = { contrast: contrast, pick: pick, behind: behind, washDim: washDim, washDimStops: washDimStops, NO_DIM: NO_DIM }

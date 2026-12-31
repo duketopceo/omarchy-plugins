@@ -247,7 +247,7 @@ stateDiagram-v2
 - `tests/test_island_split.py` (new), tests referencing the bubble (updated or removed with it)
 **Approach:**
 1. Replace the bubble path per KTD5; remove `bubbleVisible` and the bubble geometry with their tests.
-2. Build the shader with `qsb --qt6 --glsl "100es,120,150" -o shaders/merge.frag.qsb shaders/merge.frag` (Qt 6.12 qsb has no --spirv flag; SPIR-V is always included) and commit the output.
+2. Build the shader with `qsb --qt6 --glsl "100es,120,150" -o shaders/merge.frag.qsb shaders/merge.frag` (Qt 6.12 qsb has no --spirv flag; SPIR-V is always included), record both hashes with `sha256sum merge.frag merge.frag.qsb > merge.frag.sha256` in `shaders/`, and commit the output.
 3. Tap targets: media opens Music, a notification opens Inbox, agents opens Agents, any activity without a page opens Home where it is the hero; hover on either half behaves as pill hover.
 **Test scenarios:**
 - One activity → one capsule; two → two ordered by `Activity.js` priority; three → top two.

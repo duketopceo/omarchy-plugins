@@ -33,6 +33,7 @@ Item {
   property string path: Outline.svg(Outline.build(wash.width, wash.height, wash.radius, 0, false).fill)
 
   readonly property real topAlpha: 0.26
+  readonly property real bottomAlpha: 0.06
   // Art colours read by the caller (the window's own ArtTint), so the same art
   // is not decoded twice; empty, the wash reads `source` itself (Home).
   property var colors: []
@@ -42,14 +43,17 @@ Item {
     var c = Tint.pick(wash.artColors, { r: s.r, g: s.g, b: s.b })
     return c ? Qt.rgba(c.r, c.g, c.b, 1) : Commons.Color.accent
   }
-  // Measured where the wash is strongest, on the composited body. Negative:
+  // Measured at both ends of the gradient, on the composited body. Negative:
   // no dim can help, so the wash stays off.
   readonly property real dim: {
     var s = wash.surface, t = wash.textColor, c = wash.captionColor
     var ink = { r: t.r, g: t.g, b: t.b }
     var b = Tint.behind({ r: s.r, g: s.g, b: s.b }, wash.surfaceAlpha, ink)
-    var u = Qt.tint(Qt.rgba(b.r, b.g, b.b, 1), Qt.alpha(wash.tint, wash.topAlpha))
-    return Tint.washDim({ r: u.r, g: u.g, b: u.b }, [ink, { r: c.r, g: c.g, b: c.b }])
+    var base = Qt.rgba(b.r, b.g, b.b, 1)
+    var top = Qt.tint(base, Qt.alpha(wash.tint, wash.topAlpha))
+    var bottom = Qt.tint(base, Qt.alpha(wash.tint, wash.bottomAlpha))
+    return Tint.washDimStops([{ r: top.r, g: top.g, b: top.b }, { r: bottom.r, g: bottom.g, b: bottom.b }],
+                             [ink, { r: c.r, g: c.g, b: c.b }])
   }
 
   // Outside the faded shape: a Canvas that is not visible never paints.
@@ -69,7 +73,7 @@ Item {
       fillGradient: LinearGradient {
         x1: 0; y1: 0; x2: 0; y2: wash.height
         GradientStop { position: 0.0; color: Qt.alpha(wash.tint, wash.topAlpha) }
-        GradientStop { position: 1.0; color: Qt.alpha(wash.tint, 0.06) }
+        GradientStop { position: 1.0; color: Qt.alpha(wash.tint, wash.bottomAlpha) }
       }
       PathSvg { path: wash.path }
     }

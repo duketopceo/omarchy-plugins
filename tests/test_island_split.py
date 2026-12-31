@@ -86,11 +86,13 @@ def test_reduce_motion_crossfades_without_shader_animation():
 
 
 def test_compiled_shader_was_built_from_this_source():
-    # The sidecar records the source each .qsb was built from; after a
-    # recompile: sha256sum merge.frag > merge.frag.sha256 (in shaders/).
-    assert (PLUGIN / "shaders/merge.frag.qsb").is_file()
-    recorded = (PLUGIN / "shaders/merge.frag.sha256").read_text().split()[0]
-    assert recorded == hashlib.sha256((PLUGIN / "shaders/merge.frag").read_bytes()).hexdigest()
+    # The sidecar binds each .qsb to the source it was built from; after a
+    # recompile (in shaders/): sha256sum merge.frag merge.frag.qsb > merge.frag.sha256
+    shaders = PLUGIN / "shaders"
+    recorded = dict(line.split()[::-1] for line in (shaders / "merge.frag.sha256").read_text().splitlines())
+    assert set(recorded) == {"merge.frag", "merge.frag.qsb"}
+    for name, digest in recorded.items():
+        assert digest == hashlib.sha256((shaders / name).read_bytes()).hexdigest(), name
 
 
 def test_the_bubble_is_gone():

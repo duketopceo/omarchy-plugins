@@ -98,3 +98,13 @@ def test_behind_composites_glass_over_the_worst_backdrop():
     assert js("behind", BLACK, 0.78, WHITE)["r"] == pytest.approx(0.22)
     assert js("behind", WHITE, 0.78, BLACK)["r"] == pytest.approx(0.78)
     assert js("behind", c(0.3, 0.3, 0.3), 1, WHITE)["r"] == pytest.approx(0.3)
+
+
+def test_wash_dim_covers_the_weak_end_of_the_gradient():
+    # Grey glass at alpha 0.78 under black art: the top stop reads, the bottom does not.
+    glass = 0.4 * 0.78 + 0.22
+    top, bottom = ({k: glass * (1 - a) for k in "rgb"} for a in (0.26, 0.06))
+    assert js("washDim", top, WHITE) == 0
+    dim = js("washDimStops", [top, bottom], WHITE)
+    assert dim > 0
+    assert js("contrast", {k: v * (1 - dim) for k, v in bottom.items()}, WHITE) >= 4.5

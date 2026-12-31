@@ -398,7 +398,7 @@ Item {
     var agenda = []
     // Today's events only: the calendar source holds the next 24 hours.
     var at = root.now.getTime()
-    var ev = root.settings.calendar === true ? Calendar.agenda(Digest.today(calendar.events, at), at, 10) : []
+    var ev = root.settings.calendar === true ? Calendar.agenda(Digest.today(calendar.events, at), at, 10, true) : []
     for (var j = 0; j < ev.length; j++)
       agenda.push({ title: ev[j].title, time: ev[j].time })
     digestProc.payload = JSON.stringify({ inbox: inbox, agenda: agenda, settings: root.digestConfig })

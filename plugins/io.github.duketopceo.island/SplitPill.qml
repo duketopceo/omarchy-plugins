@@ -14,6 +14,7 @@ import "Presentation.js" as Presentation
 // After editing the shader:
 //   /usr/lib/qt6/bin/qsb --qt6 --glsl "100es,120,150" \
 //     -o shaders/merge.frag.qsb shaders/merge.frag
+//   (cd shaders && sha256sum merge.frag merge.frag.qsb > merge.frag.sha256)
 Item {
   id: split
 
