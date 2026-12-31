@@ -225,13 +225,12 @@ Item {
         radius: height / 2
         onClicked: block.send(key.modelData.action)
 
-        Text {
-          textFormat: Text.PlainText
-          text: Glyphs.controlLabel(key.modelData.action, block.activity)
+        Icon {
+          glyph: Glyphs.controlLabel(key.modelData.action, block.activity)
           color: block.textColor
           opacity: key.hovered ? 1 : 0.85
-          font.family: Commons.Style.font.family
-          font.pixelSize: Math.round(Commons.Style.font.displayLarge * key.modelData.size)
+          size: Math.round(Commons.Style.font.displayLarge * key.modelData.size * 0.8)
+          pixelSize: Math.round(Commons.Style.font.displayLarge * key.modelData.size)
           anchors.centerIn: parent
         }
       }

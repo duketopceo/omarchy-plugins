@@ -33,9 +33,20 @@ def js(fn: str, *args):
 
 BOOLS = {"dictation": True, "media": True, "webArt": True, "charging": True, "hud": True,
          "screenRecording": True, "privacy": True, "dnd": True, "bluetooth": True, "alerts": True,
-         "calendar": True, "weather": True, "agents": True, "messages": True, "dayflow": True,
-         "shots": True, "sansFont": True}
+         "calendar": True, "reminders": True, "weather": True, "agents": False, "messages": True, "dayflow": True,
+         "shots": True, "live": True, "shelf": True, "steps": True, "sansFont": True,
+         "edgeLight": True, "glass": False}
+# The inbox is opt-in (R18): it is the one setting that defaults off.
+BOOLS["notifications"] = False
+# Permission prompts are opt-in too (R18).
+BOOLS["permissions"] = False
 DEFAULTS = {"openDelay": 140, "closeDelay": 450, "cameraWidth": 0, **BOOLS}
+
+
+def test_permissions_setting_defaults_to_false_and_needs_a_real_true():
+    assert js("resolve", {"plugins": [{"id": ID}]}, ID)["settings"]["permissions"] is False
+    assert js("resolve", {"plugins": [{"id": ID, "permissions": True}]}, ID)["settings"]["permissions"] is True
+    assert js("resolve", {"plugins": [{"id": ID, "permissions": "yes"}]}, ID)["settings"]["permissions"] is False
 
 
 def test_no_entry_gives_defaults():
@@ -125,3 +136,9 @@ def test_merge_alerts_false_keeps_delays_p2_toggles_and_id():
     merged = js("merge", current, {"alerts": False}, ID)
     assert merged == {**{"id": ID, "openDelay": 200, "closeDelay": 500, "cameraWidth": 0},
                       **BOOLS, "media": False, "alerts": False}
+
+
+def test_inbox_setting_defaults_off_and_follows_a_stored_true():
+    assert js("resolve", {"plugins": [{"id": ID}]}, ID)["settings"]["notifications"] is False
+    assert js("resolve", {"plugins": [{"id": ID, "notifications": True}]}, ID)["settings"]["notifications"] is True
+    assert js("resolve", {"plugins": [{"id": ID, "notifications": "yes"}]}, ID)["settings"]["notifications"] is False

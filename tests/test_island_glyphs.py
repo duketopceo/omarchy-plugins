@@ -77,3 +77,31 @@ def test_add_label_and_unknown_action():
 ])
 def test_row_controls(activity, controls):
     assert js("rowControls", activity) == controls
+
+
+# ---- one glyph table (KTD7): Glyphs.js names every codepoint the Dnd, Shelf, Notifs and More
+# modules emit, and they emit exactly those values. The modules are standalone ES5 files that
+# load both under node and as QML JS libraries, so they cannot import Glyphs.js; the table is
+# the source and this test pins each module constant to it. ----
+PLUGIN = MOD.parent
+
+
+def _module(name: str, expr: str):
+    script = f"const M = require({json.dumps(str(PLUGIN / name))}); process.stdout.write(JSON.stringify({expr}));"
+    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True,
+                                     timeout=20, check=True).stdout)
+
+
+def test_transfer_notification_and_dnd_names_exist():
+    g = js("glyph", "dnd")
+    assert g == "\U000F009B"
+    assert js("glyph", "update") != js("glyph", "open") != js("glyph", "download")
+    assert js("glyph", "download") != js("glyph", "open")
+
+
+def test_module_glyphs_equal_the_table():
+    assert _module("Dnd.js", "M.GLYPH") == js("glyph", "dnd")
+    assert _module("Notifs.js", "M.GLYPH") == js("glyph", "bell")
+    assert _module("Shelf.js", "M.GLYPH") == js("glyph", "folder")
+    assert _module("More.js", "M.transferActivity({update:true}).glyph") == js("glyph", "update")
+    assert _module("More.js", "M.transferActivity({downloads:{count:1,bytes:1},update:false}).glyph") == js("glyph", "download")

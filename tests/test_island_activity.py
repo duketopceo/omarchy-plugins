@@ -201,3 +201,76 @@ def test_held_top_leaves_card_only_stays_in_row():
     assert r["top"] is None
     assert ids(r["rows"]) == ["bluetooth"]
     assert r["held"] == ["", "bluetooth"]
+
+
+# --- KTD10: one priority order across every activity source (U10) ---------
+
+ISLAND = ROOT / "plugins/io.github.duketopceo.island"
+
+
+def _const(module: str) -> int:
+    import re
+    m = re.search(r"^var PRIORITY = (\d+)$", (ISLAND / module).read_text(), re.M)
+    assert m, module
+    return int(m.group(1))
+
+
+def _inline(module: str, activity_id: str) -> int:
+    import re
+    m = re.search(r'id: "' + re.escape(activity_id) + r'",[^}]*?priority: (\d+)', (ISLAND / module).read_text())
+    assert m, (module, activity_id)
+    return int(m.group(1))
+
+
+def _external_max() -> int:
+    import re
+    body = re.search(r"var PRIORITY = \{([^}]*)\}", (ISLAND / "External.js").read_text()).group(1)
+    return max(int(n) for n in re.findall(r":\s*(\d+)", body))
+
+
+def _ktd10():
+    """Each source's real priority, in the order KTD10 specifies (highest first)."""
+    return [
+        ("permission", _const("Permission.js")),
+        ("dictation", _const("Dictation.js")),
+        ("notification", _const("Notifs.js")),
+        ("agent-attention", _inline("Island.qml", "agent-attention")),
+        ("timer", _const("Timer.js")),
+        ("reminder", _const("Reminder.js")),
+        ("update", _inline("More.js", "update")),
+        ("downloads", _inline("More.js", "downloads")),
+        ("ext:build", _external_max()),
+    ]
+
+
+def test_ktd10_order_holds_pairwise_through_layout():
+    order = _ktd10()
+    for (hi, hp), (lo, lp) in zip(order, order[1:]):
+        assert hp >= lp, (hi, hp, lo, lp)
+        r = js("layout", [act(lo, lp), act(hi, hp)], [], False, NOW)
+        if hp > lp:
+            assert r["top"]["id"] == hi, (hi, lo)
+        else:  # equal priority (agent-attention = timer) keeps list order
+            assert r["top"]["id"] == lo, (hi, lo)
+
+
+def test_ktd10_ties_and_external_ceiling():
+    p = dict(_ktd10())
+    assert p["agent-attention"] == p["timer"] == 70
+    assert p["ext:build"] <= 45 < p["downloads"]
+
+
+def test_permission_dictation_reminder_pill_shows_permission_then_dictation():
+    p = dict(_ktd10())
+    lst = [act("reminder", p["reminder"]), act("dictation", p["dictation"]), act("permission", p["permission"])]
+    r = js("layout", lst, [], False, NOW)
+    assert r["top"]["id"] == "permission"
+    assert r["second"]["id"] == "dictation"
+
+
+def test_card_only_shelf_never_takes_a_pill_slot():
+    shelf = act("shelf", _const("Shelf.js"), cardOnly=True)
+    r = js("layout", [shelf], [], False, NOW)
+    assert r["top"] is None and r["second"] is None
+    r = js("layout", [shelf, act("downloads", 50)], [], False, NOW)
+    assert r["top"]["id"] == "downloads" and r["second"] is None

@@ -4,6 +4,7 @@ import "Dnd.js" as Dnd
 import "Pages.js" as Pages
 import "Presentation.js" as Presentation
 import "Controls.js" as Controls
+import "Motion.js" as Motion
 
 // The expanded card's content: the active page, and a compact row with the
 // page chips (Pages.js, frozen by the window while open), a Do Not Disturb
@@ -16,14 +17,19 @@ Item {
 
   property date now: new Date()
   property string page: "home"
+  // The page whose content is showing. It trails `page` through a page change
+  // (the window swaps it once the body is near-settled), so the outgoing and
+  // incoming pages crossfade instead of toggling.
+  property string shownPage: "home"
+  // The full card height the pages are laid out for (the window holds the
+  // larger of the old and new page during a change); 0 = this item's height.
+  property int layoutH: 0
   // The chip row and the More list, from the window's commit.
   property var chips: ["home", "system", "more"]
   property var moreList: ["settings"]
   property bool pinned: false
   // The Island root: sources, settings, actions.
   property var island: null
-  // Activity.layout() for this window: { top, second, rows, held }.
-  property var layout: null
   // Media accent from the album art, or the theme accent.
   property color tint: Commons.Color.accent
   // The pill row above the card and the tallest the card may be, from the window.
@@ -43,6 +49,9 @@ Item {
   readonly property int rowHeight: Commons.Style.space(24)
   readonly property color textColor: Commons.Color.popups.text
 
+  // Fade in over 120 ms (the reveal); the outgoing page leaves at the snap preset.
+  function fadeFor(id) { return Commons.Style.duration(card.shownPage === id ? 120 : Motion.SNAP_MS) }
+
   function pageItem(id) {
     switch (id) {
       case "home": return homePage
@@ -53,6 +62,8 @@ Item {
       case "shots": return shotsPage
       case "messages": return messagesPage
       case "dayflow": return dayflowPage
+      case "shelf": return shelfPage
+      case "inbox": return inboxPage
       case "settings": return settingsPage
       default: return null
     }
@@ -129,17 +140,19 @@ Item {
     x: card.pad
     y: card.pad
     width: card.width - card.pad * 2
-    height: pageRow.y - y - Commons.Style.spacing.lg
+    height: card.layoutH > 0 ? card.layoutH - card.band - card.pad * 2 - card.rowHeight - Commons.Style.spacing.lg
+                             : pageRow.y - y - Commons.Style.spacing.lg
     clip: true
 
     HomePage {
       id: homePage
-      visible: card.page === "home"
+      opacity: card.shownPage === "home" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("home") } }
       width: parent.width
       height: parent.height
       island: card.island
       now: card.now
-      layout: card.layout
       maxRows: card.maxRows
       onAct: function(id, action) { card.act(id, action, 0) }
       onOpenPage: function(id) { card.open(id) }
@@ -147,7 +160,9 @@ Item {
 
     MusicPage {
       id: musicPage
-      visible: card.page === "music"
+      opacity: card.shownPage === "music" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("music") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -160,7 +175,9 @@ Item {
 
     AgentsPage {
       id: agentsPage
-      visible: card.page === "agents"
+      opacity: card.shownPage === "agents" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("agents") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -169,7 +186,9 @@ Item {
 
     SystemPage {
       id: systemPage
-      visible: card.page === "system"
+      opacity: card.shownPage === "system" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("system") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -178,7 +197,9 @@ Item {
 
     MorePage {
       id: morePage
-      visible: card.page === "more"
+      opacity: card.shownPage === "more" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("more") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -188,7 +209,9 @@ Item {
 
     ShotsPage {
       id: shotsPage
-      visible: card.page === "shots"
+      opacity: card.shownPage === "shots" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("shots") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -197,7 +220,31 @@ Item {
 
     MessagesPage {
       id: messagesPage
-      visible: card.page === "messages"
+      opacity: card.shownPage === "messages" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("messages") } }
+      width: parent.width
+      height: parent.height
+      island: card.island
+      maxRows: card.maxRows
+    }
+
+    ShelfPage {
+      id: shelfPage
+      opacity: card.shownPage === "shelf" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("shelf") } }
+      width: parent.width
+      height: parent.height
+      island: card.island
+      maxRows: card.maxRows
+    }
+
+    InboxPage {
+      id: inboxPage
+      opacity: card.shownPage === "inbox" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("inbox") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -206,7 +253,9 @@ Item {
 
     DayflowPage {
       id: dayflowPage
-      visible: card.page === "dayflow"
+      opacity: card.shownPage === "dayflow" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("dayflow") } }
       width: parent.width
       height: parent.height
       island: card.island
@@ -215,13 +264,30 @@ Item {
 
     SettingsPage {
       id: settingsPage
-      visible: card.page === "settings"
+      opacity: card.shownPage === "settings" ? 1 : 0
+      visible: opacity > 0.01
+      Behavior on opacity { NumberAnimation { duration: card.fadeFor("settings") } }
       width: parent.width
       height: parent.height
       island: card.island
       onHoldStart: card.holdStart()
       onHoldEnd: card.holdEnd()
     }
+  }
+
+  // A pending Claude Code permission request, over the current page (U4). It
+  // never opens the card; it only shows once the owner has opened it.
+  PermissionView {
+    id: permissionView
+    x: pageArea.x
+    y: pageArea.y
+    width: pageArea.width
+    height: pageArea.height
+    z: 5
+    visible: card.island !== null && card.island.permissionHead !== null && card.shownPage !== ""
+    request: card.island ? card.island.permissionHead : null
+    position: card.island ? card.island.permissionPosition : ""
+    onDecide: function(id, behavior) { if (card.island) card.island.act("permission", id, behavior) }
   }
 
   Item {
