@@ -34,6 +34,13 @@ package() {
   install -dm755 "$pkgdir/usr/lib/systemd/system/sleep.target.requires"
   ln -s ../omarchy-fan-sleep.service \
     "$pkgdir/usr/lib/systemd/system/sleep.target.requires/omarchy-fan-sleep.service"
+  install -Dm644 "$startdir/omarchy-fan-sleep-recover.service" \
+    "$pkgdir/usr/lib/systemd/system/omarchy-fan-sleep-recover.service"
+  local sleep_service
+  for sleep_service in suspend hibernate hybrid-sleep suspend-then-hibernate; do
+    install -Dm644 "$startdir/omarchy-fan-sleep-onfailure.conf" \
+      "$pkgdir/usr/lib/systemd/system/systemd-$sleep_service.service.d/50-omarchy-fan.conf"
+  done
   install -Dm644 "$srcdir/fan-control.dtbo" \
     "$pkgdir/usr/lib/omarchy-mac-boot/dtb-overlays/t6001-j316c/fan-control.dtbo"
   install -Dm644 "$_repo/plugins/lukedaduke.fan/LICENSE" \

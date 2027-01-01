@@ -342,3 +342,27 @@ def test_inactive_recovery_timeout_does_not_restart_service(tmp_path: Path) -> N
         return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
     assert hook.handle("pre", state, run) == 1
     assert [args[1] for args in calls] == ["is-active", "show", "handback"]
+
+
+def test_package_recovers_the_helper_after_a_failed_sleep(tmp_path: Path) -> None:
+    """A failed sleep need not ever stop sleep.target, so post needs its own trigger.
+
+    Behaviour was checked in a throwaway systemd; this pins the wiring."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "fan-control.dtbo").touch()
+    subprocess.run(
+        ["bash", "-c", 'source "$startdir/PKGBUILD"; package'],
+        env={**os.environ, "startdir": str(PKG_DIR), "srcdir": str(src), "pkgdir": str(tmp_path)},
+        capture_output=True, text=True, check=True,
+    )
+    units = tmp_path / "usr/lib/systemd/system"
+    for name in ("suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"):
+        dropin = units / f"systemd-{name}.service.d/50-omarchy-fan.conf"
+        assert "[Unit]\nOnFailure=omarchy-fan-sleep-recover.service\n" in dropin.read_text(), name
+    recover = (units / "omarchy-fan-sleep-recover.service").read_text()
+    # Ordered after the hook, or a failure during pre would cancel it half done.
+    assert "After=omarchy-fan-sleep.service\n" in recover
+    assert "ExecStart=/usr/bin/systemctl stop omarchy-fan-sleep.service\n" in recover
+    # Repeated failed suspends must not rate-limit the recovery away.
+    assert "StartLimitIntervalSec=0\n" in recover

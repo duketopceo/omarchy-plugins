@@ -77,7 +77,8 @@ How it behaves:
   which keeps control, reports the failure and retries every tick.
 - The package stops the helper before sleep, hands the fans back to firmware,
   and restarts it after resume if it was running. If the hand-back fails,
-  `sleep.target` is blocked and the machine does not suspend.
+  `sleep.target` is blocked and the machine does not suspend. If a sleep fails
+  for any other reason after the helper stopped, it is started again.
 - A hand-back is read back only where `macsmc_hwmon` has `fan_control`, and on
   Dell switches that can be read. On Aurora kernels without the parameter,
   success only means the kernel accepted the zero writes.
