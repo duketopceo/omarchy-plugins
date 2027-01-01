@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import subprocess
 from importlib.machinery import SourceFileLoader
 from pathlib import Path
 
@@ -175,7 +176,7 @@ def test_panel_heartbeat_is_a_spawn_free_filewrite() -> None:
 
 def test_panel_pending_mode_guard_hint_and_auto_reset() -> None:
     panel = PANEL.read_text()
-    read = re.search(r"function readHelperStatus\(.*?\n  \}\n", panel, re.S)
+    read = re.search(r"function applyHelperStatus\(.*?\n  \}\n", panel, re.S)
     assert read, "readHelperStatus missing"
     assert "pendingMode" in read.group(0) and "pendingUntil" in read.group(0)
     assert re.search(r"helperModeActive && root\.pendingMode\.length === 0", read.group(0))
@@ -186,3 +187,182 @@ def test_panel_pending_mode_guard_hint_and_auto_reset() -> None:
     # auto reset stays reachable when the helper exists but fanControl is false.
     assert 'mode === "auto" && root.helperState !== "missing"' in panel
     assert 'root.setMode("auto")' in panel
+
+
+def test_sleep_hook_stops_active_helper_and_restores_it(tmp_path: Path) -> None:
+    hook = SourceFileLoader("omarchy_fan_sleep", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls: list[list[str]] = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 0})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert (tmp_path / "resume").exists()
+    assert hook.handle("post", tmp_path, run) == 0
+    assert not (tmp_path / "resume").exists()
+    assert [args[1] for args in calls] == ["is-active", "stop", "handback", "start"]
+
+
+def test_sleep_hook_cancels_queued_restart_and_restores_service(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_queued", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0,
+                                   "stdout": "auto-restart\n"})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert hook.handle("post", tmp_path, run) == 0
+    assert [args[1] for args in calls] == ["is-active", "show", "stop", "handback", "start"]
+
+
+def test_sleep_hook_rejects_unknown_inactive_substate(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_unknown", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    def run(args, **kwargs):
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 1})()
+    assert hook.handle("pre", tmp_path, run) == 1
+
+    def unknown(args, **kwargs):
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0,
+                                   "stdout": "unexpected\n"})()
+    assert hook.handle("pre", tmp_path, unknown) == 1
+
+
+def test_sleep_hook_leaves_inactive_helper_stopped(tmp_path: Path) -> None:
+    hook = SourceFileLoader("omarchy_fan_sleep_inactive", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls: list[list[str]] = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 0 if args[1] in ("show", "handback") else 3, "stdout": "dead\n"})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert hook.handle("post", tmp_path, run) == 0
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
+
+
+def test_sleep_hook_retains_resume_marker_if_stop_fails(tmp_path: Path) -> None:
+    hook = SourceFileLoader("omarchy_fan_sleep_fail", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    def run(args, **kwargs):
+        return type("Result", (), {"returncode": 1 if args[1] in ("stop", "start") else 0})()
+    assert hook.handle("pre", tmp_path, run) == 1
+    assert (tmp_path / "resume").exists()
+
+
+def test_sleep_hook_keeps_marker_when_restart_fails(tmp_path: Path) -> None:
+    hook = SourceFileLoader("omarchy_fan_sleep_restart", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    (tmp_path / "resume").touch()
+    def run(args, **kwargs):
+        return type("Result", (), {"returncode": 1})()
+    assert hook.handle("post", tmp_path, run) == 1
+    assert (tmp_path / "resume").exists()
+
+
+def test_sleep_hook_stops_service_with_existing_owned_resume_marker(tmp_path: Path) -> None:
+    hook = SourceFileLoader("omarchy_fan_sleep_stale", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    (tmp_path / "resume").touch()
+    calls: list[list[str]] = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 0})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert [args[1] for args in calls] == ["is-active", "stop", "handback"]
+
+
+def test_sleep_hook_does_not_restart_intentionally_inactive_helper(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_inactive_stale", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    (tmp_path / "resume").touch()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 0 if args[1] in ("show", "handback") else 3, "stdout": "dead\n"})()
+    assert hook.handle("pre", tmp_path, run) == 0
+    assert hook.handle("post", tmp_path, run) == 0
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
+    assert not (tmp_path / "resume").exists()
+
+
+def test_package_installs_required_sleep_gate(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "fan-control.dtbo").touch()  # built by build(), which needs dtc
+    result = subprocess.run(
+        ["bash", "-c", 'source "$startdir/PKGBUILD"; package'],
+        env={**os.environ, "startdir": str(PKG_DIR), "srcdir": str(src), "pkgdir": str(tmp_path)},
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    hook = tmp_path / "usr/lib/omarchy-fan/omarchy-fan-sleep"
+    service = tmp_path / "usr/lib/systemd/system/omarchy-fan-sleep.service"
+    required = tmp_path / "usr/lib/systemd/system/sleep.target.requires/omarchy-fan-sleep.service"
+    assert os.access(hook, os.X_OK)
+    assert required.is_symlink() and required.resolve() == service
+    text = service.read_text()
+    assert "Before=sleep.target" in text and "PartOf=sleep.target" in text
+    assert "ExecStart=/usr/lib/omarchy-fan/omarchy-fan-sleep pre" in text
+    assert "ExecStop=/usr/lib/omarchy-fan/omarchy-fan-sleep post" in text
+    installed = SourceFileLoader("installed_fan_sleep", str(hook)).load_module()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 0})()
+    assert installed.handle("pre", tmp_path / "state", run) == 0
+    assert installed.handle("post", tmp_path / "state", run) == 0
+    assert [args[1] for args in calls] == ["is-active", "stop", "handback", "start"]
+
+
+def test_sleep_gate_restarts_helper_when_handback_fails(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_handback_failure", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 1 if args[1] == "handback" else 0})()
+    assert hook.handle("pre", tmp_path / "suspend", run) == 1
+    assert [args[1] for args in calls] == ["is-active", "stop", "handback", "start"]
+    assert not (tmp_path / "suspend/resume").exists()
+
+
+def test_inactive_helper_requires_verified_handback(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_inactive_pending", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        return type("Result", (), {"returncode": 3 if args[1] == "is-active" else 0 if args[1] == "show" else 1, "stdout": "dead\n"})()
+    assert hook.handle("pre", tmp_path / "suspend", run) == 1
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
+    assert not (tmp_path / "suspend/resume").exists()
+
+
+def test_inactive_recovery_timeout_does_not_restart_service(tmp_path: Path) -> None:
+    hook = SourceFileLoader("fan_sleep_inactive_timeout", str(PKG_DIR / "omarchy-fan-sleep")).load_module()
+    state = tmp_path / "suspend"
+    state.mkdir()
+    (state / "resume").touch()
+    calls = []
+    def run(args, **kwargs):
+        calls.append(args)
+        if args[1] == "handback":
+            raise subprocess.TimeoutExpired(args, 15)
+        return type("Result", (), {"returncode": 0 if args[1] == "show" else 3, "stdout": "dead\n"})()
+    assert hook.handle("pre", state, run) == 1
+    assert [args[1] for args in calls] == ["is-active", "show", "handback"]
+
+
+def test_package_recovers_the_helper_after_a_failed_sleep(tmp_path: Path) -> None:
+    """A failed sleep need not ever stop sleep.target, so post needs its own trigger.
+
+    Behaviour was checked in a throwaway systemd; this pins the wiring."""
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "fan-control.dtbo").touch()
+    subprocess.run(
+        ["bash", "-c", 'source "$startdir/PKGBUILD"; package'],
+        env={**os.environ, "startdir": str(PKG_DIR), "srcdir": str(src), "pkgdir": str(tmp_path)},
+        capture_output=True, text=True, check=True,
+    )
+    units = tmp_path / "usr/lib/systemd/system"
+    for name in ("suspend", "hibernate", "hybrid-sleep", "suspend-then-hibernate"):
+        dropin = units / f"systemd-{name}.service.d/50-omarchy-fan.conf"
+        assert "[Unit]\nOnFailure=omarchy-fan-sleep-recover.service\n" in dropin.read_text(), name
+    recover = (units / "omarchy-fan-sleep-recover.service").read_text()
+    # Ordered after the hook, or a failure during pre would cancel it half done.
+    assert "After=omarchy-fan-sleep.service\n" in recover
+    assert "ExecStart=/usr/bin/systemctl stop omarchy-fan-sleep.service\n" in recover
+    # Repeated failed suspends must not rate-limit the recovery away.
+    assert "StartLimitIntervalSec=0\n" in recover

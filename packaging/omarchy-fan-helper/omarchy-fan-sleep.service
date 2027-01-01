@@ -1,0 +1,13 @@
+[Unit]
+Description=Hand fans back to firmware during sleep
+DefaultDependencies=no
+Before=sleep.target
+PartOf=sleep.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/omarchy-fan/omarchy-fan-sleep pre
+ExecStop=/usr/lib/omarchy-fan/omarchy-fan-sleep post
+TimeoutStartSec=90
+TimeoutStopSec=30

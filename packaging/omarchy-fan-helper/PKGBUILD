@@ -3,8 +3,8 @@
 # pkgver must equal HELPER_VERSION in the daemon and expectedHelperVersion in
 # plugins/lukedaduke.fan/Panel.qml (tests/test_fan_helper_package.py checks).
 pkgname=omarchy-fan-helper
-pkgver=1.0.3
-pkgrel=2
+pkgver=1.0.4
+pkgrel=1
 pkgdesc="Root fan-curve helper for the lukedaduke.fan Omarchy plugin (macsmc_hwmon, dell_smm)"
 arch=('any')
 url="https://github.com/duketopceo/omarchy-plugins"
@@ -27,6 +27,20 @@ package() {
     "$pkgdir/usr/lib/omarchy-fan/omarchy-fan-daemon"
   install -Dm644 "$startdir/omarchy-fan-daemon.service" \
     "$pkgdir/usr/lib/systemd/system/omarchy-fan-daemon.service"
+  install -Dm755 "$startdir/omarchy-fan-sleep" \
+    "$pkgdir/usr/lib/omarchy-fan/omarchy-fan-sleep"
+  install -Dm644 "$startdir/omarchy-fan-sleep.service" \
+    "$pkgdir/usr/lib/systemd/system/omarchy-fan-sleep.service"
+  install -dm755 "$pkgdir/usr/lib/systemd/system/sleep.target.requires"
+  ln -s ../omarchy-fan-sleep.service \
+    "$pkgdir/usr/lib/systemd/system/sleep.target.requires/omarchy-fan-sleep.service"
+  install -Dm644 "$startdir/omarchy-fan-sleep-recover.service" \
+    "$pkgdir/usr/lib/systemd/system/omarchy-fan-sleep-recover.service"
+  local sleep_service
+  for sleep_service in suspend hibernate hybrid-sleep suspend-then-hibernate; do
+    install -Dm644 "$startdir/omarchy-fan-sleep-onfailure.conf" \
+      "$pkgdir/usr/lib/systemd/system/systemd-$sleep_service.service.d/50-omarchy-fan.conf"
+  done
   install -Dm644 "$srcdir/fan-control.dtbo" \
     "$pkgdir/usr/lib/omarchy-mac-boot/dtb-overlays/t6001-j316c/fan-control.dtbo"
   install -Dm644 "$_repo/plugins/lukedaduke.fan/LICENSE" \

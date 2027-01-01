@@ -18,6 +18,7 @@ omarchy plugin enable lukedaduke.fan
 - Top memory/CPU processes with `j`/`k` selection and kill support
 - Fan modes: auto, low, medium, high, plus a user-editable custom curve
 - `omarchy-fan-daemon` runs the auto/custom curves and drives fan hwmon (`fan*_target` on Apple Silicon `macsmc_hwmon`, `pwm*` on `dell_smm`)
+- On Apple Silicon the temperature label identifies the hottest SMC sensor. Memory pressure shows the recent memory-stall percentage as a ten-second decaying average; unavailable readings show `--`.
 
 ## Fan helper setup
 
@@ -71,6 +72,16 @@ How it behaves:
   `pwmN_enable=2`).
 - Control is offered only when the fan targets are actually writable; otherwise
   the badge shows `READ` and the mode buttons are hidden.
+- Non-zero speed writes are read back. A rejected write returns the fans to
+  firmware; so does a wrong read-back, except during the full-speed override,
+  which keeps control, reports the failure and retries every tick.
+- The package stops the helper before sleep, hands the fans back to firmware,
+  and restarts it after resume if it was running. If the hand-back fails,
+  `sleep.target` is blocked and the machine does not suspend. If a sleep fails
+  for any other reason after the helper stopped, it is started again.
+- A hand-back is read back only where `macsmc_hwmon` has `fan_control`, and on
+  Dell switches that can be read. On Aurora kernels without the parameter,
+  success only means the kernel accepted the zero writes.
 - The helper never writes the ACPI platform profile; power-profiles-daemon
   owns power profiles.
 
@@ -137,6 +148,8 @@ optional):
   path), `arg` (substring of the cmdline); all present keys must hold.
   Malformed entries are skipped with a warning, never fatal.
 - `min_mem_mb`, `top`, `find_max` — list sizing as before.
+- `temp_warn_c`, `temp_critical_c` — warning and red thresholds, defaulting to 65°C and 85°C. Set both to integers in ascending order between 0 and 115; invalid values use the defaults. These are display thresholds, not hardware limits.
+- `bar_metric` — choose `memory_temp` (default), `memory`, `cpu`, or `temperature` for the bar.
 
 Built-in naming already disambiguates the common look-alikes: Ollama's
 spawned `llama-server` shows as "Ollama Backend", while `llama.cpp` builds

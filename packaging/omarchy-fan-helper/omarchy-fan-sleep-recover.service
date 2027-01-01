@@ -1,0 +1,12 @@
+# Runs when a sleep transaction fails. sleep.target may then never start, or
+# stay active, so nothing would stop the hook and its post step would not run.
+[Unit]
+Description=Restart the fan helper after a failed sleep
+DefaultDependencies=no
+# A failure can arrive while pre is still running: wait for it, do not kill it.
+After=omarchy-fan-sleep.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl stop omarchy-fan-sleep.service

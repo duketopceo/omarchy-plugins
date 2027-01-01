@@ -11,6 +11,14 @@ Contract:
   start after an unclean exit (the ``running`` marker survived).
 - Fixed presets (low/med/high) expire when the shell heartbeat is older than
   ``HEARTBEAT_MAX_AGE`` seconds; the auto and custom curves keep running.
+- At ``CRITICAL_TEMP_C``, or with no readable temperature, the fans are driven
+  at full speed. A write that does not read back is reported and retried every
+  tick; it does not hand a hot machine back to firmware.
+- Non-zero speed writes are read back. A hand-back is read back only where
+  ``fan_control`` exists and on readable Dell switches; elsewhere (Aurora
+  kernels without ``fan_control``) it means the kernel accepted the writes.
+  ``handback`` exits non-zero when that check fails, which the sleep hook uses
+  to hold off suspend.
 - Status (version, mode, controllable) goes to ``/run/omarchy-fan/status.json``.
   Everything under the desktop user's runtime directory is read-only to us.
 - The ACPI platform profile is never touched: power-profiles-daemon owns it.
@@ -34,7 +42,7 @@ from pathlib import Path
 from typing import Callable
 
 # Must equal the PKGBUILD pkgver and Panel.qml expectedHelperVersion.
-HELPER_VERSION = "1.0.3"
+HELPER_VERSION = "1.0.4"
 
 DEFAULT_CURVE = [
     [0, 0],
@@ -246,6 +254,34 @@ def is_controllable(hw_type: str, hwmon: Path | None, root: Path = Path("/")) ->
     return True
 
 
+def _never_driven(target: Path) -> bool:
+    """A macsmc target probes 0444; control unlocks it, so no write bit means never used."""
+    try:
+        return not target.stat().st_mode & 0o222
+    except OSError:
+        return False
+
+
+def _fanless(hwmon: Path) -> bool:
+    """A readable driver directory with no fan attribute at all (MacBook Air).
+
+    No helper version can have driven a fan that does not exist. Fans that are
+    reported but have lost their targets still count as unconfirmed.
+    """
+    try:
+        names = os.listdir(hwmon)
+    except OSError:
+        return False
+    return "name" in names and not any(name.startswith("fan") for name in names)
+
+
+def _reads(path: Path, expected: str) -> bool:
+    try:
+        return path.read_text().strip() == expected
+    except OSError:
+        return False
+
+
 def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     """Put the SMC fans back in automatic mode (best effort).
 
@@ -255,8 +291,16 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
     drop control.
     """
     targets = fan_targets("macsmc", hwmon)
-    results = []
     param = _under(root, MACSMC_PARAM)
+    if targets and all(_never_driven(t) for t in targets):
+        return True
+    # Aurora kernels without the device-tree opt-in are never controlled.
+    nodes = list((hwmon / "device/of_node").glob("fan-*")) if hwmon else []
+    if not param.is_file() and nodes and not any(
+        (node / "apple,fan-manual-control").exists() for node in nodes
+    ):
+        return True
+    results = []
     if param.is_file():
         try:
             current = param.read_text().strip()
@@ -268,7 +312,9 @@ def _macsmc_release(hwmon: Path | None, root: Path) -> bool:
         results.append(_write_attr(target, "0"))
     if param.is_file():
         results.append(_write_attr(param, "N"))
-    return bool(targets) and all(results)
+        results.append(_reads(param, "N"))
+    fanless = hwmon is not None and not nodes and _fanless(hwmon)
+    return (bool(targets) or fanless) and all(results)
 
 
 def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
@@ -291,16 +337,49 @@ def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
             pass
 
 
-def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> None:
-    """Return the fans to firmware control."""
+def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> bool:
+    """Return the fans to firmware control; False when the writes or checks fail.
+
+    Without ``fan_control`` (Aurora) nothing is read back: True only means the
+    kernel accepted the zero writes.
+    """
     if hw_type == "macsmc":
-        _macsmc_release(hwmon, root)
-    elif hw_type == "dell" and hwmon is not None:
+        return _macsmc_release(hwmon, root)
+    results = []
+    if hw_type == "dell" and hwmon is not None:
         for enable in sorted(hwmon.glob("pwm[0-9]_enable")):
-            _write_attr(enable, "2")
+            results.append(_write_attr(enable, "2"))
+            # dell_smm's switch is write-only on some models: nothing to read.
+            if os.access(enable, os.R_OK) and enable.stat().st_mode & 0o444:
+                results.append(_reads(enable, "2"))
+    return all(results)
 
 
-def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/")) -> bool:
+def _dell_pwm_matches(requested: int, observed: int) -> bool:
+    """dell_smm rounds a PWM to one of two or three fan states."""
+    possible = {requested}
+    for max_state in (2, 3):
+        step = (255 + max_state - 1) // max_state
+        state = min(max_state, (requested + step // 2) // step)
+        possible.add(min(255, state * step))
+    return observed in possible
+
+
+def _verify_target(path: Path, matches: Callable[[int], bool]) -> bool:
+    try:
+        return matches(int(path.read_text().strip()))
+    except (OSError, ValueError):
+        return False
+
+
+def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/"),
+                  urgent: bool = False) -> bool:
+    """Write the fan speed and read a non-zero speed back.
+
+    On macsmc a speed of 0 is a hand-back, checked as in ``hand_back``.
+    A rejected write hands back to firmware. A write that reads back wrong does
+    too, except when ``urgent``: full speed is retried on the next tick instead.
+    """
     if not hwmon:
         return False
 
@@ -327,6 +406,7 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
         ratio = max(0.0, min(1.0, pwm_val / 255.0))
         targets = fan_targets("macsmc", hwmon)
         results = []
+        verified = []
         for target in targets:
             name = target.name.removesuffix("_target")
             minimum = _get_limit(hwmon / f"{name}_min", 1499)
@@ -337,22 +417,34 @@ def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = P
             except OSError:
                 pass
             results.append(_write_attr(target, str(value)))
+            verified.append(_verify_target(target, lambda got, want=value: abs(got - want) <= 50))
         if not results or not all(results):
             _macsmc_release(hwmon, root)
+            return False
+        if not all(verified):
+            if not urgent:
+                _macsmc_release(hwmon, root)
             return False
         return True
 
     elif hw_type == "dell":
         results = []
+        verified = []
         for pwm_name, enable_name in [("pwm1", "pwm1_enable"), ("pwm2", "pwm2_enable")]:
             en_path = hwmon / enable_name
             if en_path.is_file():
                 results.append(_write_attr(en_path, "1"))
             p_path = hwmon / pwm_name
             if p_path.is_file():
-                results.append(_write_attr(p_path, str(max(0, min(255, pwm_val)))))
+                value = max(0, min(255, pwm_val))
+                results.append(_write_attr(p_path, str(value)))
+                verified.append(_verify_target(p_path, lambda got, want=value: _dell_pwm_matches(want, got)))
         if not results or not all(results):
             hand_back(hw_type, hwmon, root)
+            return False
+        if not all(verified):
+            if not urgent:
+                hand_back(hw_type, hwmon, root)
             return False
         return True
     return False
@@ -515,6 +607,7 @@ class FanHelper:
         self.clock = clock
         self.smoother = FanSmoother()
         self.emergency = False
+        self.manual_control_verified: bool | None = None
         self.state_dir = _under(self.root, STATE_DIR)
         self._last_status: bytes | None = None
 
@@ -557,9 +650,12 @@ class FanHelper:
         finally:
             os.close(dirfd)
 
-    def write_status(self, mode: str, controllable: bool, hw_type: str) -> None:
+    def write_status(self, mode: str, controllable: bool, hw_type: str, error: str = "") -> None:
         payload = json.dumps(
-            {"version": HELPER_VERSION, "mode": mode, "controllable": controllable, "hw": hw_type},
+            {"version": HELPER_VERSION, "mode": mode, "controllable": controllable, "hw": hw_type,
+             "manual_control_verified": self.manual_control_verified, "error": error,
+             # Lets the panel tell a live helper from a hung or stopped one.
+             "updated_at": int(self.clock())},
             sort_keys=True,
         ).encode()
         if payload != self._last_status:
@@ -568,9 +664,12 @@ class FanHelper:
 
     # --- lifecycle --------------------------------------------------------
 
-    def release_fans(self) -> None:
+    def release_fans(self) -> bool:
         hw_type, hwmon = get_hwmon(self.root)
-        hand_back(hw_type, hwmon, self.root)
+        released = hand_back(hw_type, hwmon, self.root)
+        if released:
+            self.manual_control_verified = None
+        return released
 
     def startup(self) -> None:
         if self._marker_exists():
@@ -623,9 +722,19 @@ class FanHelper:
             # (targets probe 0444, fan_control=N at boot) — acquire, recheck.
             _macsmc_acquire(hwmon, self.root)
             controllable = is_controllable(hw_type, hwmon, self.root)
+        error = ""
         if controllable:
-            controllable = set_fan_speed(hw_type, hwmon, pwm, self.root)
-        self.write_status(mode, controllable, hw_type)
+            controllable = set_fan_speed(hw_type, hwmon, pwm, self.root, urgent=self.emergency)
+            if not controllable:
+                self.manual_control_verified = False
+                error = ("Full-speed fan write could not be verified; retrying" if self.emergency
+                         else "Fan write could not be verified")
+            elif pwm:
+                self.manual_control_verified = True
+            elif hw_type == "macsmc":
+                # Speed 0 handed the fans back. On Dell it is still a manual write.
+                self.manual_control_verified = None
+        self.write_status(mode, controllable, hw_type, error)
         return mode
 
 
@@ -728,8 +837,10 @@ def main(argv: list[str] | None = None) -> int:
         return 78
 
     if args.command == "handback":
-        FanHelper(root=root).release_fans()
-        return 0
+        if FanHelper(root=root).release_fans():
+            return 0
+        print("omarchy-fan-daemon: firmware hand-back could not be verified", file=sys.stderr)
+        return 1
     if args.command == "migrate-legacy-unit":
         if not migrate_legacy_unit(root):
             wants = _under(root, "/etc/systemd/system/multi-user.target.wants/" + UNIT_NAME)

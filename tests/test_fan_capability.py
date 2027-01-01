@@ -39,9 +39,9 @@ def test_tick_reports_read_only_when_write_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(d, 'get_requested_mode', lambda *args, **kwargs: 'auto')
     monkeypatch.setattr(d, 'get_max_temp', lambda root: 80)
     monkeypatch.setattr(d, 'is_controllable', lambda *args: True)
-    monkeypatch.setattr(d, 'set_fan_speed', lambda *args: False)
+    monkeypatch.setattr(d, 'set_fan_speed', lambda *args, **kwargs: False)
     helper = d.FanHelper(root=tmp_path)
-    monkeypatch.setattr(helper, 'write_status', lambda mode, controllable, hw_type: state.update(controllable=controllable))
+    monkeypatch.setattr(helper, 'write_status', lambda mode, controllable, hw_type, error='': state.update(controllable=controllable))
     helper.tick()
     assert state['controllable'] is False
 
@@ -111,7 +111,7 @@ def test_temperature_loss_uses_full_speed_even_with_low_preset(tmp_path, monkeyp
     monkeypatch.setattr(daemon, 'effective_mode', lambda *args: 'low')
     monkeypatch.setattr(daemon, 'get_max_temp', lambda root: None)
     monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
-    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root, urgent=False: applied.append(pwm) or True)
     monkeypatch.setattr(helper, 'write_status', lambda *args: None)
     helper.tick()
     assert applied == [255]
@@ -125,7 +125,7 @@ def test_critical_temperature_bypasses_smoothing(tmp_path, monkeypatch):
     monkeypatch.setattr(daemon, 'target_uid', lambda *args: -1)
     monkeypatch.setattr(daemon, 'get_max_temp', lambda root: 92)
     monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
-    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root, urgent=False: applied.append(pwm) or True)
     monkeypatch.setattr(helper, 'write_status', lambda *args: None)
     helper.tick()
     assert applied == [255]
@@ -155,7 +155,7 @@ def test_emergency_stays_active_until_temperature_recovers(tmp_path, monkeypatch
     monkeypatch.setattr(daemon, 'effective_mode', lambda *args: 'low')
     monkeypatch.setattr(daemon, 'get_max_temp', lambda root: next(temperatures))
     monkeypatch.setattr(daemon, 'is_controllable', lambda *args: True)
-    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root: applied.append(pwm) or True)
+    monkeypatch.setattr(daemon, 'set_fan_speed', lambda hw, path, pwm, root, urgent=False: applied.append(pwm) or True)
     monkeypatch.setattr(helper, 'write_status', lambda *args: None)
     helper.tick()
     helper.tick()
