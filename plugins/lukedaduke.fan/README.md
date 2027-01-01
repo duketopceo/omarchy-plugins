@@ -72,13 +72,15 @@ How it behaves:
   `pwmN_enable=2`).
 - Control is offered only when the fan targets are actually writable; otherwise
   the badge shows `READ` and the mode buttons are hidden.
-- Every fan write is read back. A rejected write returns the fans to firmware;
-  so does a wrong read-back, except during the full-speed override, which keeps
-  control, reports the failure and retries every tick.
-- The package stops the helper before sleep, confirms the fans are back with
-  firmware, and restarts it after resume if it was running. If the hand-back
-  cannot be confirmed, `sleep.target` is blocked and the machine does not
-  suspend.
+- Non-zero speed writes are read back. A rejected write returns the fans to
+  firmware; so does a wrong read-back, except during the full-speed override,
+  which keeps control, reports the failure and retries every tick.
+- The package stops the helper before sleep, hands the fans back to firmware,
+  and restarts it after resume if it was running. If the hand-back fails,
+  `sleep.target` is blocked and the machine does not suspend.
+- A hand-back is read back only where `macsmc_hwmon` has `fan_control`, and on
+  Dell switches that can be read. On Aurora kernels without the parameter,
+  success only means the kernel accepted the zero writes.
 - The helper never writes the ACPI platform profile; power-profiles-daemon
   owns power profiles.
 

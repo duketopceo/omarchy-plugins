@@ -1107,3 +1107,45 @@ def test_handback_stays_closed_when_the_device_tree_lists_fans(tmp_path: Path) -
         path.unlink()
     (hwmon / "device/of_node/fan-0").mkdir(parents=True)
     assert daemon.hand_back("macsmc", hwmon, tmp_path) is False
+
+
+def test_status_drops_verified_once_auto_hands_the_fans_back(tmp_path: Path) -> None:
+    hwmon = make_macsmc(tmp_path)
+    set_temp(tmp_path, 40)
+    request_mode(tmp_path, "high", heartbeat_age=1)
+    _, h = helper(tmp_path)
+    h.startup()
+    h.tick()
+    assert status(tmp_path)["manual_control_verified"] is True
+    request_mode(tmp_path, "auto", heartbeat_age=None)
+    h.tick()
+    # Still ramping down, so the helper still holds the fans.
+    assert status(tmp_path)["manual_control_verified"] is True
+    for _ in range(100):
+        h.tick()
+    assert fan_control_param(tmp_path) == "N"
+    assert (hwmon / "fan1_target").read_text() == "0"
+    assert status(tmp_path)["manual_control_verified"] is None
+    assert status(tmp_path)["error"] == ""
+
+
+@pytest.mark.parametrize("released", [True, False])
+def test_release_clears_verified_only_when_confirmed(tmp_path: Path, monkeypatch, released: bool) -> None:
+    daemon = load_daemon("fan_release_flag")
+    h = daemon.FanHelper(root=tmp_path, uid=-1)
+    h.manual_control_verified = True
+    monkeypatch.setattr(daemon, "hand_back", lambda *a: released)
+    assert h.release_fans() is released
+    assert h.manual_control_verified is (None if released else True)
+
+
+def test_dell_zero_speed_is_still_manual_control(tmp_path: Path) -> None:
+    hwmon = make_dell(tmp_path)
+    set_temp(tmp_path, 40)
+    request_mode(tmp_path, "auto", heartbeat_age=None)
+    _, h = helper(tmp_path)
+    h.manual_control_verified = True
+    h.tick()
+    assert (hwmon / "pwm1_enable").read_text() == "1"
+    assert (hwmon / "pwm1").read_text() == "0"
+    assert status(tmp_path)["manual_control_verified"] is True

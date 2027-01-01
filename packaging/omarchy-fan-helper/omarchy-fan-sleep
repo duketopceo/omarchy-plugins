@@ -53,8 +53,9 @@ def handle(phase: str, state_dir: Path, run: Callable = subprocess.run) -> int:
             os.close(fd)
             should_restore = True
             stopped = run([SYSTEMCTL, "stop", UNIT], timeout=15, check=False).returncode == 0
-            # handback fails unless firmware control is confirmed; it writes
-            # nothing on a machine whose fans were never driven.
+            # handback fails when its writes or read-backs fail (some hardware
+            # has nothing to read back); it writes nothing on a machine whose
+            # fans were never driven.
             verified = stopped and run([DAEMON, "handback"], timeout=15, check=False).returncode == 0
             if not verified:
                 # A failed pre-sleep unit does not receive ExecStop. Restore the

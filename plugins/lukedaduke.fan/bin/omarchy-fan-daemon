@@ -14,8 +14,11 @@ Contract:
 - At ``CRITICAL_TEMP_C``, or with no readable temperature, the fans are driven
   at full speed. A write that does not read back is reported and retried every
   tick; it does not hand a hot machine back to firmware.
-- Every write is read back. ``handback`` exits non-zero when firmware control
-  cannot be confirmed, which the sleep hook uses to hold off suspend.
+- Non-zero speed writes are read back. A hand-back is read back only where
+  ``fan_control`` exists and on readable Dell switches; elsewhere (Aurora
+  kernels without ``fan_control``) it means the kernel accepted the writes.
+  ``handback`` exits non-zero when that check fails, which the sleep hook uses
+  to hold off suspend.
 - Status (version, mode, controllable) goes to ``/run/omarchy-fan/status.json``.
   Everything under the desktop user's runtime directory is read-only to us.
 - The ACPI platform profile is never touched: power-profiles-daemon owns it.
@@ -335,7 +338,11 @@ def _macsmc_acquire(hwmon: Path | None, root: Path) -> None:
 
 
 def hand_back(hw_type: str, hwmon: Path | None, root: Path = Path("/")) -> bool:
-    """Return the fans to firmware control; False when that cannot be confirmed."""
+    """Return the fans to firmware control; False when the writes or checks fail.
+
+    Without ``fan_control`` (Aurora) nothing is read back: True only means the
+    kernel accepted the zero writes.
+    """
     if hw_type == "macsmc":
         return _macsmc_release(hwmon, root)
     results = []
@@ -367,8 +374,9 @@ def _verify_target(path: Path, matches: Callable[[int], bool]) -> bool:
 
 def set_fan_speed(hw_type: str, hwmon: Path | None, pwm_val: int, root: Path = Path("/"),
                   urgent: bool = False) -> bool:
-    """Write the fan speed and read it back.
+    """Write the fan speed and read a non-zero speed back.
 
+    On macsmc a speed of 0 is a hand-back, checked as in ``hand_back``.
     A rejected write hands back to firmware. A write that reads back wrong does
     too, except when ``urgent``: full speed is retried on the next tick instead.
     """
@@ -658,7 +666,10 @@ class FanHelper:
 
     def release_fans(self) -> bool:
         hw_type, hwmon = get_hwmon(self.root)
-        return hand_back(hw_type, hwmon, self.root)
+        released = hand_back(hw_type, hwmon, self.root)
+        if released:
+            self.manual_control_verified = None
+        return released
 
     def startup(self) -> None:
         if self._marker_exists():
@@ -720,6 +731,9 @@ class FanHelper:
                          else "Fan write could not be verified")
             elif pwm:
                 self.manual_control_verified = True
+            elif hw_type == "macsmc":
+                # Speed 0 handed the fans back. On Dell it is still a manual write.
+                self.manual_control_verified = None
         self.write_status(mode, controllable, hw_type, error)
         return mode
 
