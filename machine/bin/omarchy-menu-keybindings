@@ -86,6 +86,8 @@ PYMAC
 # __lua in `hyprctl binds`. Keep a lightweight source-derived cache so the
 # menu can still show and dispatch those bindings.
 declare -A LUA_BIND_KEY_MAP
+declare -A LUA_BIND_KEY_AMBIGUOUS
+declare -A LUA_SOURCE_FILES
 declare -A LUA_BIND_DISPATCHER_MAP
 declare -A LUA_BIND_ARG_MAP
 
@@ -152,8 +154,15 @@ build_lua_bind_cache() {
   omarchy-cmd-present lua || return 1
 
   while IFS=$'\t' read -r modmask description key dispatcher arg; do
+    if [[ $modmask == "@source" ]]; then
+      LUA_SOURCE_FILES["$description"]=1
+      continue
+    fi
     [[ -z $modmask || -z $description || -z $key ]] && continue
 
+    if [[ -n ${LUA_BIND_KEY_MAP["$modmask,$description"]} && ${LUA_BIND_KEY_MAP["$modmask,$description"]} != "$key" ]]; then
+      LUA_BIND_KEY_AMBIGUOUS["$modmask,$description"]=1
+    fi
     LUA_BIND_KEY_MAP["$modmask,$description"]="$key"
     cache_key="$modmask,$description,$key"
     LUA_BIND_DISPATCHER_MAP["$cache_key"]="$dispatcher"
@@ -372,6 +381,66 @@ hl = setmetatable({
   end,
 })
 
+-- Every file the scan reads is reported, found or not, so that the cached
+-- records are dropped when one of them changes or appears. What a config reads
+-- through io.popen cannot be seen here.
+local raw_dofile, raw_loadfile, raw_require = dofile, loadfile, require
+local raw_open, raw_lines, raw_searchpath = io.open, io.lines, package.searchpath
+
+local function note(path)
+  if type(path) == "string" and not path:find("[\t\n]") then
+    io.stdout:write("@source\t", path, "\n")
+  end
+end
+
+local function note_module(name, search_path)
+  for template in tostring(search_path):gmatch("[^;]+") do
+    local candidate = template:gsub("%?", (tostring(name):gsub("%.", "/")))
+    note(candidate)
+    local file = raw_open(candidate, "r")
+    if file then
+      file:close()
+      return
+    end
+  end
+end
+
+function package.searchpath(name, search_path, ...)
+  note_module(name, search_path)
+  return raw_searchpath(name, search_path, ...)
+end
+
+function require(name)
+  if package.loaded[name] == nil then
+    note_module(name, package.path)
+  end
+
+  return raw_require(name)
+end
+
+function dofile(path)
+  note(path)
+  return raw_dofile(path)
+end
+
+function loadfile(path, ...)
+  note(path)
+  return raw_loadfile(path, ...)
+end
+
+function io.open(path, mode)
+  if mode == nil or tostring(mode):find("^r") then
+    note(path)
+  end
+
+  return raw_open(path, mode)
+end
+
+function io.lines(path, ...)
+  note(path)
+  return raw_lines(path, ...)
+end
+
 local config = os.getenv("HOME") .. "/.config/hypr/hyprland.lua"
 local file = io.open(config, "r")
 
@@ -455,7 +524,14 @@ dynamic_bindings() {
       fi
 
       if [[ -z $key && -n $description ]]; then
-        key="${LUA_BIND_KEY_MAP["$modmask,$description"]}"
+        if [[ -n ${LUA_BIND_KEY_AMBIGUOUS["$modmask,$description"]} ]]; then
+          # Two source binds could be this one. Guessing would run the wrong
+          # command, so show it without a key and dispatch nothing. The opaque
+          # arg is kept so that each such row stays a row of its own.
+          dispatcher="unresolved"
+        else
+          key="${LUA_BIND_KEY_MAP["$modmask,$description"]}"
+        fi
       fi
 
       if [[ ( $dispatcher == "__lua" || $dispatcher == HL.Dispatcher* || $dispatcher == function:* ) && -n $description && -n $key ]]; then
@@ -618,9 +694,42 @@ output_binding_records_uncached() {
   [[ -n $dynamic ]] && (( scanned ))
 }
 
+# Reads paths, prints one hash over their current content. A directory counts by
+# its listing; a path that does not exist adds nothing until it does.
+source_fingerprint() {
+  local path files=()
+
+  {
+    while IFS= read -r path; do
+      if [[ -d $path ]]; then
+        printf '%s\n' "$path"
+        ls -A -- "$path"
+      elif [[ -f $path ]]; then
+        files+=("$path")
+      fi
+    done
+    (( ${#files[@]} )) && sha256sum -- "${files[@]}"
+  } 2>/dev/null | sha256sum
+}
+
+# A .sources file holds the fingerprint, then the paths it was taken over.
+sources_unchanged() {
+  [[ -f $1 ]] && [[ $(head -n 1 "$1") == "$(tail -n +2 "$1" | source_fingerprint)" ]]
+}
+
+write_sources() {
+  local paths
+  paths=$(printf '%s\n' "${!LUA_SOURCE_FILES[@]}")
+
+  {
+    source_fingerprint <<<"$paths"
+    printf '%s\n' "$paths"
+  } >"$1"
+}
+
 keybindings_cache_key() {
   {
-    printf 'v15\n'
+    printf 'v16\n'
     hyprctl devices 2>/dev/null | grep -F 'active keymap:'
     hyprctl binds 2>/dev/null
   } | sha256sum | awk '{ print $1 }'
@@ -639,8 +748,10 @@ refresh_keybindings_cache() {
   fi
 
   if output_binding_records_uncached >"$tmp_file"; then
+    write_sources "${cache_file%.records}.sources"
     mv "$tmp_file" "$cache_file"
-    find "$cache_dir" -maxdepth 1 -type f -name 'keybindings-*.records' ! -name "$cache_name" -delete 2>/dev/null || true
+    find "$cache_dir" -maxdepth 1 -type f \( -name 'keybindings-*.records' -o -name 'keybindings-*.sources' \) \
+      ! -name "$cache_name" ! -name "${cache_name%.records}.sources" -delete 2>/dev/null || true
     cat "$cache_file"
   else
     cat "$tmp_file"
@@ -670,7 +781,7 @@ output_binding_records() {
 
   # hotkey-tally: annotate on read, never before caching, so counts stay live
   # while the (bind-keyed) record cache stays valid.
-  if [[ -s $cache_file ]]; then
+  if [[ -s $cache_file ]] && sources_unchanged "${cache_file%.records}.sources"; then
     cat "$cache_file"
   elif mkdir -p "$cache_dir" 2>/dev/null; then
     refresh_keybindings_cache "$cache_dir" "$cache_file" "$cache_name"
@@ -730,7 +841,7 @@ dispatch_exec_binding() {
 
 dispatch_sendshortcut_binding() {
   local arg="$1"
-  local mods key window rest
+  local mods key window rest state down up
 
   IFS=, read -r mods key window rest <<<"$arg"
   mods=$(trim "$mods")
@@ -739,10 +850,13 @@ dispatch_sendshortcut_binding() {
 
   [[ -z $window ]] && window="activewindow"
 
-  if [[ -n $key ]] && dispatch_lua_expression "hl.dsp.send_key_state({ mods = $(lua_string "$mods"), key = $(lua_string "$key"), state = \"down\", window = $(lua_string "$window") })"; then
-    sleep 0.05
-    dispatch_lua_expression "hl.dsp.send_key_state({ mods = $(lua_string "$mods"), key = $(lua_string "$key"), state = \"up\", window = $(lua_string "$window") })"
-    return
+  # Down and up go out in one request, with the release on a compositor timer:
+  # a separate key-up that fails would leave the key held.
+  if [[ -n $key ]]; then
+    state="mods = $(lua_string "$mods"), key = $(lua_string "$key"), window = $(lua_string "$window")"
+    down="hl.dsp.send_key_state({ $state, state = \"down\" })"
+    up="hl.dsp.send_key_state({ $state, state = \"up\" })"
+    dispatch_lua_expression "function() hl.dispatch($down) hl.timer(function() hl.dispatch($up) end, { timeout = 50, type = \"oneshot\" }) end" && return
   fi
 
   hyprctl dispatch sendshortcut "$arg"
@@ -762,7 +876,7 @@ dispatch_binding() {
     lua)
       [[ -n $arg ]] && hyprctl dispatch "$arg"
       ;;
-    "") return 1 ;;
+    "" | unresolved) return 1 ;;
     *)
       if [[ -n $arg ]]; then
         hyprctl dispatch "$dispatcher" "$arg"
