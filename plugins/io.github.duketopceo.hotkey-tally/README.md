@@ -120,4 +120,4 @@ Rows are pruned to the newest 50,000 by `prune`, or on write when
 
 Counts are attributed to a normalized key and action together. Existing event rows with a key are reinterpreted using that identity. The `annotate` command joins counts to tab-separated keybinding-menu records; `--sort used` orders measured rows first. Only explicitly wrapped shortcuts are recorded.
 
-If Hyprland reports a binding without a key, `list` and the panel show no count for it. An old record is not guessed onto it, because the shortcut may have changed since.
+If Hyprland reports a binding without a key, `list --all` and the TUI show no count for it. The panel and plain `list` show recorded shortcuts only, under the key they were recorded with. An old record is not guessed onto a live binding, because the shortcut may have changed since.
