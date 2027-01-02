@@ -304,10 +304,35 @@ def _stub_repo(tmp_path: Path, retiring: list[str], catalog_plugins: list[dict])
     return root / "plugins", catalog
 
 
+def _ci_file(tmp_path: Path) -> Path:
+    """CI text that counts as architecture evidence for both platforms."""
+    path = tmp_path / "ci.yml"
+    path.write_text("os: [ubuntu-latest, ubuntu-24.04-arm]\n")
+    return path
+
+
 def test_non_retiring_stub_without_catalog_entry_still_fails(tmp_path: Path) -> None:
     module = load_module()
     plugin_root, catalog = _stub_repo(tmp_path, [], [])
     assert any("missing catalog entry" in e for e in module.check_tree(plugin_root, catalog))
+
+
+def test_local_only_catalog_entry_allows_null_repo(tmp_path: Path) -> None:
+    module = load_module()
+    plugin_root, catalog = _stub_repo(
+        tmp_path, [],
+        [{"id": "old.stub", "version": "3.0.0", "localOnly": True, "repo": None}])
+    assert module.check_tree(plugin_root, catalog, _ci_file(tmp_path)) == []
+
+
+def test_local_only_catalog_entry_rejects_publish_repo(tmp_path: Path) -> None:
+    module = load_module()
+    plugin_root, catalog = _stub_repo(
+        tmp_path, [],
+        [{"id": "old.stub", "version": "3.0.0", "localOnly": True,
+          "repo": "https://example.com/neo"}])
+    assert module.check_tree(plugin_root, catalog, _ci_file(tmp_path)) == [
+        "old.stub: localOnly catalog entry must not set repo"]
 
 
 def test_retiring_plugin_still_in_catalog_keeps_parity_checks(tmp_path: Path) -> None:

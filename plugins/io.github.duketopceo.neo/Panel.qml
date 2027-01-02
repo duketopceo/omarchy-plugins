@@ -17,15 +17,20 @@ Panel {
 
   property bool statusKnown: false
   property bool busy: false           // a control verb is in flight
+  property bool sidecarPresent: true  // false only after probe reports units absent
   property var units: ({})
   property var ports: ({})
   property bool mcpUp: false
   property string mcpName: ""
   property string mcpVersion: ""
   property int tabs: -1               // -1 = unknown (shim down/unprobed)
-  property string endpoint: "http://127.0.0.1:9211/mcp"
+  property string endpoint: ""        // filled from helper status payload
   property string lastError: ""
   property string lastAction: ""
+
+  // Local-only plugin: hide the bar glyph when the sidecar units are not installed.
+  visible: root.sidecarPresent
+  implicitWidth: button.implicitWidth
 
   readonly property int unitCount: 3
   readonly property int unitsUp: (units.chromium && units.chromium.active ? 1 : 0)
@@ -93,8 +98,33 @@ Panel {
     ctrlDeadline.restart()
   }
 
+  function clearStatus() {
+    root.statusKnown = false
+    root.units = ({})
+    root.ports = ({})
+    root.mcpUp = false
+    root.mcpName = ""
+    root.mcpVersion = ""
+    root.tabs = -1
+    root.endpoint = ""
+    root.lastError = ""
+  }
+
   function applyStatus(data) {
     if (!data || typeof data !== "object") return
+    var caps = data.capabilities
+    if (caps && typeof caps === "object" && caps.sidecar === false) {
+      root.sidecarPresent = false
+      root.clearStatus()
+      statusTimer.stop()
+      // The dropdown is its own window: hiding the bar glyph leaves it open.
+      root.close()
+      return
+    }
+    if (caps && typeof caps === "object" && caps.sidecar === true) {
+      root.sidecarPresent = true
+      if (!statusTimer.running) statusTimer.start()
+    }
     var u = data.units
     if (u && typeof u === "object" && !Array.isArray(u)) root.units = u
     var p = data.ports
@@ -422,6 +452,7 @@ Panel {
               color: mCopy.containsMouse ? root.fillFor(root.accent, 0.12) : "transparent"
               border.color: root.fillFor(root.accent, 0.5)
               anchors.verticalCenter: parent.verticalCenter
+              opacity: root.endpoint === "" ? 0.5 : 1.0
 
               Text {
                 id: copyText
@@ -436,6 +467,7 @@ Panel {
                 anchors.fill: parent
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
+                enabled: root.endpoint !== ""
                 onClicked: Quickshell.execDetached(
                   ["/usr/bin/wl-copy", "--", root.endpoint])
               }

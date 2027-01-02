@@ -51,7 +51,7 @@ required. See `.env.example`.
 | `io.github.duketopceo.bumblebee` | Supply-chain exposure radar: packages and dev tools checked against a known-compromise catalog |
 | `io.github.duketopceo.numbat` | AI-agent activity radar: live agent list and findings from Perplexity's numbat monitor |
 | `io.github.duketopceo.pplx` | Quick-ask UI for the Perplexity Search API (`pplx` CLI, bring your own key) |
-| `io.github.duketopceo.neo` | BrowserOS neo sidecar status and control: unit health, ports, MCP endpoint |
+| `io.github.duketopceo.neo` | **Local-only** BrowserOS neo sidecar status/control (hides when units absent; not published) |
 | `io.github.duketopceo.wordink` | WordInk dictation: mic state icon, click to dictate, mic picker, recent dictations, weekly usage (local `wordink` CLI) |
 | `io.github.duketopceo.hotkey-tally` | Counts how often each wrapped Hyprland binding is used (aggregate counts only, local) |
 | `io.github.duketopceo.island` | Top-center Island pill per screen: opens on hover, closes when the pointer leaves; time, date, settings card; hides under fullscreen; `island` IPC target |
@@ -86,12 +86,15 @@ Each plugin is also published as its own installable repo (`manifest.json` at ro
 | `io.github.duketopceo.bumblebee` | https://github.com/duketopceo/omarchy-bumblebee |
 | `io.github.duketopceo.numbat` | https://github.com/duketopceo/omarchy-numbat |
 | `io.github.duketopceo.pplx` | https://github.com/duketopceo/omarchy-pplx |
-| `io.github.duketopceo.neo` | https://github.com/duketopceo/omarchy-neo |
 | `io.github.duketopceo.wordink` | https://github.com/duketopceo/omarchy-wordink (not yet published) |
 | `io.github.duketopceo.hotkey-tally` | https://github.com/duketopceo/omarchy-hotkey-tally (not yet published) |
 | `io.github.duketopceo.island` | https://github.com/duketopceo/omarchy-island (not yet published) |
 
-Install any of them with:
+`io.github.duketopceo.neo` is **local-only** (catalog `localOnly: true`) and is
+not published via `scripts/publish.sh`. Install it from this umbrella with
+`scripts/install.sh`.
+
+Install any published plugin with:
 
 ```bash
 omarchy plugin add https://github.com/duketopceo/omarchy-fan
