@@ -50,7 +50,21 @@ tally.bind("SUPER + SHIFT + N", "Editor", "omarchy-launch-editor")
 
 ## Using it
 
-`SUPER + K` opens the keybindings menu; `SUPER + SHIFT + K` orders it by usage when the local menu integration is installed.
+### Keybindings menu
+
+`SUPER + K` opens the keybindings menu; `SUPER + SHIFT + K` orders it by usage when the local menu integration is installed. Type to filter, press Enter to run the shortcut, or Esc to close. A counted row ends in `×COUNT`.
+
+A row the menu cannot tie to one command is shown but does nothing when picked.
+
+To find the commands behind the rows, the menu runs your Hyprland Lua config each time its cache is out of date. While it does, `os.execute`, `os.remove`, `os.rename`, `os.tmpname`, `io.tmpfile`, and `io.open` or `io.output` for writing are stand-ins that change nothing, and `os.exit` ends the scan. A config that uses one is still listed, but is not cached, so it is read again on the next open. `io.popen` is real, because Omarchy's `require_all.lua`, `helpers.lua` and `keyboard.lua` need its output: **a command your config runs through `io.popen` does run on each scan.**
+
+### Terminal list (TUI)
+
+Open it with:
+
+```
+~/.config/omarchy/plugins/io.github.duketopceo.hotkey-tally/bin/hotkey-tally.py tui
+```
 
 ```
 s        toggle sort: a-z  <->  used
@@ -60,7 +74,7 @@ q / Esc  quit
 j / k    scroll one row
 ```
 
-Rows read `KEY  xCOUNT  AGE  ACTION`. A question mark means no activation has been observed; it does not imply the binding is unused. Counts begin when a binding is wrapped.
+Rows read `KEY  xCOUNT  ACTION`. A question mark means no activation has been observed; it does not imply the binding is unused. Counts begin when a binding is wrapped.
 
 ## Key names on this MacBook Pro
 
@@ -100,7 +114,8 @@ presented as real buttons. `XF86PowerOff` is `POWER (Touch ID)`.
 
 ```
 hotkey-tally.py record --id ID --key "SUPER + T" --label "Terminal"
-hotkey-tally.py list [--json] [--limit N] [--search TEXT]
+hotkey-tally.py list [--all] [--json] [--limit N] [--search TEXT]
+hotkey-tally.py tui [--sort config|used]
 hotkey-tally.py annotate [--sort priority|used]   # filters menu records on stdin
 hotkey-tally.py prune --keep 50000
 hotkey-tally.py reset

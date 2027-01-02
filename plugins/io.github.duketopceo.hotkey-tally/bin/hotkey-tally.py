@@ -42,6 +42,10 @@ def uses_path() -> Path:
     return state_dir() / "uses.jsonl"
 
 
+# What omarchy-menu-keybindings puts in place of tab, newline, return and \x1f.
+MENU_SEPARATORS = str.maketrans("\x01\x02\x03\x04", "\t\n\r\x1f")
+
+
 def normalize_key(key: str) -> str:
     """Normalize the key names used by the binding file and the menu."""
     parts = ["CTRL" if part == "CONTROL" else part for part in key.upper().replace("+", " ").split()]
@@ -241,7 +245,9 @@ def cmd_annotate(args: argparse.Namespace) -> int:
     for line in sys.stdin:
         fields = line.rstrip("\n").split("\t", 1)
         key, separator, label = fields[0].partition("→")
-        hit = counts.get(binding_id(label.strip(), key.strip())) if separator else None
+        # The menu carries separators as control characters; count the raw label.
+        label = label.translate(MENU_SEPARATORS).strip()
+        hit = counts.get(binding_id(label, key.strip())) if separator else None
         command = fields[1] if len(fields) > 1 else ""
         tracked = "hotkey-tally.py" in command and " record --key " in command
         count = hit["count"] if hit else 0
