@@ -98,7 +98,7 @@
     {
       "id": "io.github.duketopceo.hotkey-tally",
       "path": "plugins/io.github.duketopceo.hotkey-tally",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "kinds": [
         "bar-widget"
       ],

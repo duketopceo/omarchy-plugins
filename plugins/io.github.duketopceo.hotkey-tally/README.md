@@ -24,7 +24,8 @@ Counting therefore has to happen where the bind is declared — in your own
 ## Wiring a binding
 
 ```lua
-local tally = dofile(os.getenv("HOME") .. "/.config/hypr/hotkey-tally.lua")
+local ok, tally = pcall(dofile, os.getenv("HOME") .. "/.config/omarchy/plugins/io.github.duketopceo.hotkey-tally/hotkey-tally.lua")
+if not ok or type(tally) ~= "table" then tally = { bind = o.bind } end
 
 -- counted
 tally.bind("SUPER + SHIFT + W", "Omawrite", { launch = "omawrite" })
@@ -34,7 +35,7 @@ tally.bind("SUPER + M", "Blip iMessage", "blip-toggle")
 o.bind("SUPER + D", "Wisp push-to-talk (hold)", { launch = "wisp-trigger start" })
 ```
 
-`tally.bind` records `(id, key, label, timestamp)`, then runs the same command
+`tally.bind` records `(id, key, label, timestamp)` asynchronously and runs the same command
 `o.bind` would have run. If the recording step fails it is silenced and the
 original command still runs — a tally must never break a keybinding.
 
@@ -49,8 +50,21 @@ tally.bind("SUPER + SHIFT + N", "Editor", "omarchy-launch-editor")
 
 ## Using it
 
-`SUPER + K` opens the tally in a floating terminal (was the stock Keybindings
-menu, which moved to `SUPER + SHIFT + K`).
+### Keybindings menu
+
+`SUPER + K` opens the keybindings menu; `SUPER + SHIFT + K` orders it by usage when the local menu integration is installed. Type to filter, press Enter to run the shortcut, or Esc to close. A counted row ends in `×COUNT`.
+
+A row the menu cannot tie to one command is shown but does nothing when picked.
+
+To find the commands behind the rows, the menu runs your Hyprland Lua config each time its cache is out of date. While it does, `os.execute`, `os.remove`, `os.rename`, `os.tmpname`, `io.tmpfile`, and `io.open` or `io.output` for writing are stand-ins that change nothing, and `os.exit` ends the scan. A config that uses one is still listed, but is not cached, so it is read again on the next open. `io.popen` is real, because Omarchy's `require_all.lua`, `helpers.lua` and `keyboard.lua` need its output: **a command your config runs through `io.popen` does run on each scan.**
+
+### Terminal list (TUI)
+
+Open it with:
+
+```
+~/.config/omarchy/plugins/io.github.duketopceo.hotkey-tally/bin/hotkey-tally.py tui
+```
 
 ```
 s        toggle sort: a-z  <->  used
@@ -60,11 +74,7 @@ q / Esc  quit
 j / k    scroll one row
 ```
 
-Rows read `KEY  xCOUNT  AGE  ACTION`, so an unused binding is visible as `x0`.
-
-Everything is counted from wrapped binds only. Until a bind is wrapped it
-always shows `x0`, which is also the honest reading: the number is activations
-since wrapping, not since the key was created.
+Rows read `KEY  xCOUNT  ACTION`. A question mark means no activation has been observed; it does not imply the binding is unused. Counts begin when a binding is wrapped.
 
 ## Key names on this MacBook Pro
 
@@ -95,7 +105,7 @@ presented as real buttons. `XF86PowerOff` is `POWER (Touch ID)`.
 
 | Path | Role |
 |---|---|
-| `bin/hotkey-tally.py` | `record`, `list`, `prune`, `reset` |
+| `bin/hotkey-tally.py` | `record`, `list`, `annotate`, `prune`, `reset` |
 | `hotkey-tally.lua` | `tally.bind` / `tally.wrap` helpers for `bindings.lua` |
 | `Panel.qml` | bar glyph (total) + filterable ranked list |
 | `tests/` | behaviour tests, run with `uv run --with pytest python -m pytest tests/` |
@@ -104,7 +114,9 @@ presented as real buttons. `XF86PowerOff` is `POWER (Touch ID)`.
 
 ```
 hotkey-tally.py record --id ID --key "SUPER + T" --label "Terminal"
-hotkey-tally.py list [--json] [--limit N] [--search TEXT]
+hotkey-tally.py list [--all] [--json] [--limit N] [--search TEXT]
+hotkey-tally.py tui [--sort config|used]
+hotkey-tally.py annotate [--sort priority|used]   # filters menu records on stdin
 hotkey-tally.py prune --keep 50000
 hotkey-tally.py reset
 ```
@@ -118,3 +130,9 @@ Rows are pruned to the newest 50,000 by `prune`, or on write when
 - No text, clipboard content, window titles, or command arguments are stored.
 - No network access from any file here.
 - A binding you do not wrap is invisible to this plugin.
+
+## Shortcut identities
+
+Counts are attributed to a normalized key and action together. Existing event rows with a key are reinterpreted using that identity. The `annotate` command joins counts to tab-separated keybinding-menu records; `--sort used` orders measured rows first. Only explicitly wrapped shortcuts are recorded.
+
+If Hyprland reports a binding without a key, `list --all` and the TUI show no count for it. The panel and plain `list` show recorded shortcuts only, under the key they were recorded with. An old record is not guessed onto a live binding, because the shortcut may have changed since.

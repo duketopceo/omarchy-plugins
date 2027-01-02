@@ -1,0 +1,1088 @@
+#!/bin/bash
+
+# omarchy:summary=Display Hyprland keybindings defined in your configuration using an interactive search menu.
+#
+# Omarchy 4.6's shell calls `--records` to read the bind list and expects it
+# printed, not a menu. This fork (from 4.0.4) does not implement that mode, so it
+# goes to the packaged script.
+if [[ ${1:-} == --records ]]; then
+  exec /usr/bin/omarchy-menu-keybindings "$@"
+fi
+#
+# ── local fork (2026-10-31) ──────────────────────────────────────────────
+# Forked from /usr/bin/omarchy-menu-keybindings on Omarchy 4.0.4 because the
+# package copy is read-only under /usr/share. Delta is additive and marked
+# "hotkey-tally" below:
+#   * appends "×N" activation counts from ~/.local/state/hotkey-tally
+#   * adds --sort=used to order the list by usage instead of by priority
+# Everything else (record pipeline, dispatch on selection, caching) is the
+# upstream code. After `omarchy update`, re-diff against
+# /usr/bin/omarchy-menu-keybindings and re-apply these two hunks.
+# ─────────────────────────────────────────────────────────────────────────
+
+# Join counts using each raw key and label before display-key translation.
+HOTKEY_TALLY_BIN="${HOME}/.config/omarchy/plugins/io.github.duketopceo.hotkey-tally/bin/hotkey-tally.py"
+TALLY_SORT_MODE="priority"
+
+# hotkey-tally: the F-row on this MacBook Pro (M1 Max, 16") reports XF86
+# symbol names, because fnmode=1 makes the bare keys emit media codes and only
+# Fn+F<n> emits the real F-key. Those names are not what is printed on the
+# keyboard, so map them to the Mac top row. Keys that simply do not exist on
+# this machine are labelled instead of pretending to be an F-key.
+mac_key_names() {
+  # python3 -c, not `python3 - <<HEREDOC`: the heredoc would take over stdin
+  # and the records being filtered would never reach the script.
+  python3 -c "$(cat <<'PYMAC'
+import sys
+
+F_ROW = {
+    "XF86MonBrightnessDown": "F1",   # brightness down
+    "XF86MonBrightnessUp": "F2",     # brightness up
+    "XF86LaunchA": "F3",             # Mission Control
+    "XF86LaunchB": "F4",             # Spotlight
+    "XF86AudioMicMute": "F5",        # dictation / mic
+    "XF86AudioPrev": "F7",
+    "XF86AudioPlay": "F8",
+    "XF86AudioPause": "F8",
+    "XF86AudioNext": "F9",
+    "XF86AudioMute": "F10",
+    "XF86AudioLowerVolume": "F11",
+    "XF86AudioRaiseVolume": "F12",
+}
+# No such key on a MacBook Pro: stock Omarchy binds that can never fire here.
+ABSENT = {
+    "XF86Eject": "EJECT (no key)",
+    "XF86Calculator": "CALCULATOR (no key)",
+    "XF86TouchpadToggle": "TOUCHPAD (no key)",
+    "XF86TouchpadOn": "TOUCHPAD ON (no key)",
+    "XF86TouchpadOff": "TOUCHPAD OFF (no key)",
+    "XF86KbdLightOnOff": "KBD-BACKLIGHT (no key)",
+    "XF86KbdBrightnessUp": "KBD-BRIGHT+ (no key)",
+    "XF86KbdBrightnessDown": "KBD-BRIGHT- (no key)",
+    "XF86PowerOff": "POWER (Touch ID)",
+}
+NAMES = {**F_ROW, **ABSENT}
+
+for line in sys.stdin:
+    fields = line.rstrip("\n").split("\t")
+    display = fields[0]
+    if "\u2192" in display:
+        left, _, action = display.partition("\u2192")
+        left = left.rstrip()
+        action = action.strip()
+        head, sep, last = left.rpartition(" + ")
+        if not sep:
+            head, last = "", left
+        mapped = NAMES.get(last)
+        if mapped:
+            left = head + " + " + mapped if head else mapped
+        fields[0] = "%-35s \u2192 %s" % (left, action)
+    sys.stdout.write("\t".join(fields) + "\n")
+PYMAC
+)"
+}
+
+# Hyprland's Lua config provider currently reports Lua binds as dispatcher
+# __lua in `hyprctl binds`. Keep a lightweight source-derived cache so the
+# menu can still show and dispatch those bindings.
+declare -A LUA_BIND_KEY_MAP
+declare -A LUA_BIND_KEY_AMBIGUOUS
+declare -A LUA_SOURCE_FILES
+declare -A LUA_BIND_DISPATCHER_MAP
+declare -A LUA_BIND_ARG_MAP
+
+# Hyprland reports XKB keycodes for code: bindings. Resolve them to symbols
+# via the compiled keymap, with a small fallback for common keys so the menu
+# remains readable if xkbcli cannot resolve a symbol.
+parse_keycodes() {
+  awk '
+    BEGIN {
+      split("10=1 11=2 12=3 13=4 14=5 15=6 16=7 17=8 18=9 19=0 20=MINUS 21=EQUAL 59=COMMA 60=PERIOD 61=SLASH", fallbacks, " ")
+      for (i in fallbacks) {
+        separator = index(fallbacks[i], "=")
+        keycode_symbol[substr(fallbacks[i], 1, separator - 1)] = substr(fallbacks[i], separator + 1)
+      }
+
+      # </dev/null keeps xkbcli from consuming the binding records on stdin
+      keymap_cmd = "xkbcli compile-keymap </dev/null"
+      section = ""
+      while ((keymap_cmd | getline line) > 0) {
+        if (line ~ /xkb_keycodes/) { section = "codes"; continue }
+        if (line ~ /xkb_symbols/)  { section = "syms";  continue }
+        if (section == "codes" && match(line, /<([A-Za-z0-9_]+)>\s*=\s*([0-9]+)\s*;/, m)) code_by_name[m[1]] = m[2]
+        if (section == "syms" && match(line, /key\s*<([A-Za-z0-9_]+)>\s*\{\s*\[\s*([^, \]]+)/, m)) sym_by_name[m[1]] = m[2]
+      }
+      close(keymap_cmd)
+
+      for (name in code_by_name) {
+        code = code_by_name[name]
+        symbol = sym_by_name[name]
+        if (code != "" && symbol != "" && symbol != "NoSymbol") keycode_symbol[code] = toupper(symbol)
+      }
+
+      mouse_symbol["272"] = "LEFT MOUSE BUTTON"
+      mouse_symbol["273"] = "RIGHT MOUSE BUTTON"
+      mouse_symbol["274"] = "MIDDLE MOUSE BUTTON"
+    }
+    {
+      separator = index($0, "\t")
+      display = separator ? substr($0, 1, separator - 1) : $0
+      metadata = separator ? substr($0, separator) : ""
+      if (match(display, /code:([0-9]+)/, match_parts)) {
+        code = match_parts[1]
+        symbol = keycode_symbol[code]
+        if (symbol == "") symbol = "code:" code
+        sub("code:" code, symbol, display)
+      } else if (match(display, /mouse:([0-9]+)/, match_parts)) {
+        code = match_parts[1]
+        symbol = mouse_symbol[code]
+        if (symbol == "") symbol = "mouse:" code
+        sub("mouse:" code, symbol, display)
+      }
+
+      print display metadata
+    }
+  '
+}
+
+# Supplement `hyprctl binds` for Lua-only binds that Hyprland currently
+# reports as dispatcher __lua and without their original key for code: binds.
+build_lua_bind_cache() {
+  local kind modmask description key dispatcher arg cache_key
+
+  # A set scanned without Lua lacks its dispatch data: show it, do not cache it.
+  omarchy-cmd-present lua || return 1
+
+  # \x1f, not tab: read folds a run of tabs into one, which shifts the fields of
+  # a bind with an empty key or dispatcher. Text that may hold a separator is
+  # encoded on both sides, see decode_text.
+  while IFS=$'\x1f' read -r kind modmask description key dispatcher arg; do
+    if [[ $kind == "@source" ]]; then
+      LUA_SOURCE_FILES["$modmask"]=1
+      continue
+    fi
+    [[ $kind != "@bind" || -z $modmask || -z $description || -z $key ]] && continue
+
+    if [[ -n ${LUA_BIND_KEY_MAP["$modmask,$description"]} && ${LUA_BIND_KEY_MAP["$modmask,$description"]} != "$key" ]]; then
+      LUA_BIND_KEY_AMBIGUOUS["$modmask,$description"]=1
+    fi
+    LUA_BIND_KEY_MAP["$modmask,$description"]="$key"
+    cache_key="$modmask,$description,$key"
+    LUA_BIND_DISPATCHER_MAP["$cache_key"]="$dispatcher"
+    LUA_BIND_ARG_MAP["$cache_key"]="$arg"
+  done < <(
+    # A config the stub cannot satisfy must not leave a runaway lua behind after
+    # the menu closes, so the scan is time-boxed. -E keeps LUA_INIT and LUA_PATH
+    # from the environment out of the scan, which loads the user's config.
+    timeout 10 lua -E - <<'LUA'
+local modifiers = { SHIFT = 1, CTRL = 4, CONTROL = 4, ALT = 8, SUPER = 64 }
+
+-- Control characters stand in for the bytes that separate fields and rows.
+local separators = { ["\t"] = "\1", ["\n"] = "\2", ["\r"] = "\3", ["\31"] = "\4" }
+
+local function encode(value)
+  return (tostring(value):gsub("[\t\n\r\31]", separators))
+end
+
+-- Records start on a line of their own, so that output from the config cannot
+-- join onto one, and carry a tag, so that it is not taken for one.
+local stdout = io.stdout
+local function emit(...)
+  stdout:write("\n", table.concat({ ... }, "\31"), "\n")
+end
+
+local function split_keys(keys)
+  local modmask = 0
+  local key = ""
+
+  for part in string.gmatch(tostring(keys or ""), "[^+]+") do
+    local value = part:gsub("^%s+", ""):gsub("%s+$", "")
+    local modifier = modifiers[string.upper(value)]
+
+    if modifier then
+      modmask = modmask + modifier
+    else
+      key = value
+    end
+  end
+
+  return modmask, key
+end
+
+local function lua_literal(value)
+  local value_type = type(value)
+
+  if value_type == "string" then
+    return string.format("%q", value)
+  elseif value_type == "number" or value_type == "boolean" then
+    return tostring(value)
+  elseif value_type == "table" then
+    local parts = {}
+    local keys = {}
+    local array_length = #value
+
+    for index = 1, array_length do
+      parts[#parts + 1] = lua_literal(value[index])
+    end
+
+    for key in pairs(value) do
+      if not (type(key) == "number" and key >= 1 and key <= array_length and math.floor(key) == key) then
+        keys[#keys + 1] = key
+      end
+    end
+
+    table.sort(keys, function(left, right)
+      return tostring(left) < tostring(right)
+    end)
+
+    for _, key in ipairs(keys) do
+      local key_prefix
+      if type(key) == "string" and key:match("^[%a_][%w_]*$") then
+        key_prefix = key .. " = "
+      else
+        key_prefix = "[" .. lua_literal(key) .. "] = "
+      end
+
+      parts[#parts + 1] = key_prefix .. lua_literal(value[key])
+    end
+
+    return "{ " .. table.concat(parts, ", ") .. " }"
+  elseif value_type == "nil" then
+    return "nil"
+  else
+    return "nil"
+  end
+end
+
+local function call_expression(path, ...)
+  local args = {}
+
+  for index = 1, select("#", ...) do
+    args[index] = lua_literal(select(index, ...))
+  end
+
+  return path .. "(" .. table.concat(args, ", ") .. ")"
+end
+
+local function dispatcher(kind, arg, expr)
+  return {
+    __omarchy_dispatcher = true,
+    kind = kind or "",
+    arg = arg or "",
+    expr = expr or "",
+  }
+end
+
+local function dsp_proxy(path)
+  return setmetatable({ path = path }, {
+    __index = function(self, key)
+      return dsp_proxy(self.path .. "." .. tostring(key))
+    end,
+    __call = function(self, ...)
+      local first_arg = ...
+      local expr = call_expression(self.path, ...)
+
+      if self.path == "hl.dsp.exec_cmd" and type(first_arg) == "string" then
+        return dispatcher("exec", first_arg, expr)
+      end
+
+      return dispatcher("lua", expr, expr)
+    end,
+  })
+end
+
+-- Stand-in for every Hyprland value the config reads while we only want its
+-- binds. It has to be safe for the loops and comparisons user configs run at
+-- load time: `ipairs` over it yields nothing (below), and comparisons,
+-- arithmetic, and concatenation degrade to harmless values instead of raising
+-- and aborting the scan halfway through the config.
+local noop
+noop = setmetatable({}, {
+  -- A collection answers its first index and `list[#list]` (which is 0) with a
+  -- stand-in and every other number with nil, so `while list[i] do` ends.
+  __index = function(_, key)
+    if type(key) == "number" and key ~= 1 and key ~= 0 then
+      return nil
+    end
+
+    return noop
+  end,
+  __call = function()
+    return noop
+  end,
+  __len = function()
+    return 0
+  end,
+  __lt = function()
+    return false
+  end,
+  __le = function()
+    return false
+  end,
+  __unm = function()
+    return 0
+  end,
+  __add = function()
+    return 0
+  end,
+  __sub = function()
+    return 0
+  end,
+  __mul = function()
+    return 0
+  end,
+  __div = function()
+    return 0
+  end,
+  __mod = function()
+    return 0
+  end,
+  __idiv = function()
+    return 0
+  end,
+  __pow = function()
+    return 0
+  end,
+  __concat = function(left, right)
+    if rawequal(left, noop) then
+      return tostring(right)
+    end
+
+    return tostring(left)
+  end,
+  __tostring = function()
+    return ""
+  end,
+})
+
+-- A stub collection is empty to `ipairs`, so a loop over it never runs its
+-- body against stand-in values.
+local raw_ipairs = ipairs
+function ipairs(list)
+  if rawequal(list, noop) then
+    return function() end, list, 0
+  end
+
+  return raw_ipairs(list)
+end
+
+hl = setmetatable({
+  dsp = dsp_proxy("hl.dsp"),
+  bind = function(keys, bind_dispatcher, opts)
+    opts = opts or {}
+
+    if opts.description and opts.description ~= "" then
+      local modmask, key = split_keys(keys)
+      local kind = ""
+      local arg = ""
+
+      if type(bind_dispatcher) == "table" and bind_dispatcher.__omarchy_dispatcher then
+        kind = bind_dispatcher.kind or ""
+        arg = bind_dispatcher.arg or bind_dispatcher.expr or ""
+      elseif type(bind_dispatcher) == "string" and bind_dispatcher ~= "" then
+        kind = "exec"
+        arg = bind_dispatcher
+      end
+
+      emit("@bind", modmask, encode(opts.description), encode(key), encode(kind), encode(arg))
+    end
+
+    return noop
+  end,
+  get_config = function()
+    return nil
+  end,
+}, {
+  __index = function()
+    return noop
+  end,
+})
+
+-- Every file the scan reads is reported, found or not, so that the cached
+-- records are dropped when one of them changes or appears. What a config reads
+-- through io.popen cannot be seen here.
+local raw_dofile, raw_loadfile, raw_require = dofile, loadfile, require
+local raw_open, raw_lines, raw_searchpath = io.open, io.lines, package.searchpath
+
+local function note(path)
+  if type(path) == "string" and not path:find("[\n\31]") then
+    emit("@source", path)
+  end
+end
+
+local function note_module(name, search_path)
+  for template in tostring(search_path):gmatch("[^;]+") do
+    local candidate = template:gsub("%?", (tostring(name):gsub("%.", "/")))
+    note(candidate)
+    local file = raw_open(candidate, "r")
+    if file then
+      file:close()
+      return
+    end
+  end
+end
+
+function package.searchpath(name, search_path, ...)
+  note_module(name, search_path)
+  return raw_searchpath(name, search_path, ...)
+end
+
+function require(name)
+  if package.loaded[name] == nil then
+    note_module(name, package.path)
+  end
+
+  return raw_require(name)
+end
+
+function dofile(path)
+  note(path)
+  return raw_dofile(path)
+end
+
+function loadfile(path, ...)
+  note(path)
+  return raw_loadfile(path, ...)
+end
+
+local inert_open
+
+function io.open(path, mode)
+  if mode == nil or tostring(mode):match("^rb?$") then
+    note(path)
+    return raw_open(path, mode)
+  end
+
+  return inert_open()
+end
+
+function io.lines(path, ...)
+  note(path)
+  return raw_lines(path, ...)
+end
+
+-- The scan only wants the binds, and it runs on every open until it can be
+-- cached, so nothing the config does may change the system. Each of these
+-- stands in for the real call, lets the scan go on, and marks it incomplete
+-- when something was held back: the records are shown, not cached. io.popen is
+-- left real, because Omarchy's require_all.lua, helpers.lua and keyboard.lua
+-- need what it prints, so a command run that way still runs.
+local raw_exit = os.exit
+local incomplete = false
+
+-- Removing or renaming a file that is not there changes nothing, and Omarchy
+-- does it while loading (o.bind_hold clears its marker), so that one answers as
+-- the real call would and leaves the scan complete.
+local function missing(path)
+  local file, message, code = raw_open(path, "r")
+  if file then
+    file:close()
+  elseif code == 2 or code == 20 then
+    return message
+  end
+end
+
+local inert_file = {}
+inert_file.__index = inert_file
+function inert_file:write() return self end
+function inert_file:read() return nil end
+function inert_file:lines() return function() end end
+function inert_file:seek() return 0 end
+function inert_file:setvbuf() return true end
+function inert_file:flush() return true end
+function inert_file:close() return true end
+inert_file.__close = inert_file.close
+
+local function held_back(result, ...)
+  incomplete = true
+  return result, ...
+end
+
+function inert_open()
+  return held_back(setmetatable({}, inert_file))
+end
+
+function os.execute(command)
+  if command == nil then
+    return true
+  end
+
+  return held_back(true, "exit", 0)
+end
+
+function os.remove(path)
+  local message = missing(path)
+  if message then
+    return nil, message, 2
+  end
+
+  return held_back(true)
+end
+
+function os.rename(from)
+  local message = missing(from)
+  if message then
+    return nil, message, 2
+  end
+
+  return held_back(true)
+end
+
+function os.tmpname()
+  return held_back("/dev/null/omarchy-menu-scan")
+end
+
+function io.tmpfile()
+  return held_back(setmetatable({}, inert_file))
+end
+
+local raw_output = io.output
+function io.output(target)
+  if target == nil then
+    return raw_output()
+  end
+
+  return held_back(setmetatable({}, inert_file))
+end
+
+-- A config that exits would end the scan early and pass it off as complete.
+function os.exit()
+  error("os.exit in the config")
+end
+
+local config = os.getenv("HOME") .. "/.config/hypr/hyprland.lua"
+local file = io.open(config, "r")
+
+if file then
+  file:close()
+  -- Stops a runaway loop in the config long before the timeout above, which
+  -- stays the backstop for one the hook cannot reach, such as in a coroutine.
+  debug.sethook(function()
+    error("instruction limit exceeded")
+  end, "", 50000000)
+  local ok, err = pcall(dofile, config)
+  debug.sethook()
+  if not ok and os.getenv("DEBUG") == "1" then
+    io.stderr:write("[DEBUG] lua bind scan failed: " .. tostring(err) .. "\n")
+  end
+  if not ok then
+    -- A machine-specific default may not run in this read-only Lua shim.
+    -- Still collect the personal bindings loaded after the defaults.
+    pcall(dofile, os.getenv("HOME") .. "/.config/hypr/bindings.lua")
+    -- What was collected is shown, but is not a complete set worth caching.
+    raw_exit(1)
+  end
+end
+
+if incomplete then
+  raw_exit(1)
+end
+LUA
+  )
+  wait $!
+}
+
+modmask_to_text() {
+  case "$1" in
+    0)  printf '' ;;
+    1)  printf 'SHIFT' ;;
+    4)  printf 'CTRL' ;;
+    5)  printf 'SHIFT CTRL' ;;
+    8)  printf 'ALT' ;;
+    9)  printf 'SHIFT ALT' ;;
+    12) printf 'CTRL ALT' ;;
+    13) printf 'SHIFT CTRL ALT' ;;
+    64) printf 'SUPER' ;;
+    65) printf 'SUPER SHIFT' ;;
+    68) printf 'SUPER CTRL' ;;
+    69) printf 'SUPER SHIFT CTRL' ;;
+    72) printf 'SUPER ALT' ;;
+    73) printf 'SUPER SHIFT ALT' ;;
+    76) printf 'SUPER CTRL ALT' ;;
+    77) printf 'SUPER SHIFT CTRL ALT' ;;
+    *)  printf '%s' "$1" ;;
+  esac
+}
+
+# Fetch dynamic keybindings from Hyprland.
+#
+# Also do some pre-processing:
+# - Fill missing Lua code:... keys and __lua dispatch metadata from the Lua source cache
+# - Remove standard Omarchy bin path prefix
+# - Map numeric modifier key mask to a textual rendition
+# - Output unit-separated fields so labels and commands can contain commas
+dynamic_bindings() {
+  local modmask key keycode description dispatcher arg modifiers cache_key
+
+  # Parse the plain `hyprctl binds` output rather than `hyprctl -j binds`:
+  # Hyprland 0.56.0 emits invalid JSON for binds (misaligned fields in
+  # bindsRequest), and older versions broke on quotes in bind args.
+  hyprctl binds | awk '
+    function emit() {
+      if (!seen) return
+      seen = 0
+      printf "%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\n", f["modmask"], f["key"], f["keycode"], encode(f["description"]), f["dispatcher"], encode(f["arg"])
+    }
+    # The same stand-ins as in the Lua scan.
+    function encode(text) {
+      gsub(/\t/, "\001", text)
+      gsub(/\r/, "\003", text)
+      gsub(/\x1f/, "\004", text)
+      return text
+    }
+    /^bind[a-z]*$/ { emit(); seen = 1; name = ""; blank = ""; delete f; next }
+    seen && match($0, /^\t[a-z]+: /) { name = substr($0, 2, RLENGTH - 3); f[name] = substr($0, RLENGTH + 1); blank = ""; next }
+    # Anything else continues a value that holds a newline.
+    seen && $0 == "" { blank = blank "\002"; next }
+    seen && name != "" { f[name] = f[name] blank "\002" $0; blank = "" }
+    END { emit() }
+  ' |
+    while IFS=$'\x1f' read -r modmask key keycode description dispatcher arg; do
+      # Lua binds report their full display key ("SUPER + code:20"); the
+      # modifiers are already carried separately in modmask.
+      key="${key##* + }"
+
+      if [[ -z $key && $keycode != "0" ]]; then
+        key="code:$keycode"
+      fi
+
+      if [[ -z $key && -n $description ]]; then
+        if [[ -n ${LUA_SCAN_INCOMPLETE:-} || -n ${LUA_BIND_KEY_AMBIGUOUS["$modmask,$description"]} ]]; then
+          # Two source binds could be this one, or the other may be among those
+          # the scan did not reach. Guessing would run the wrong command, so
+          # show it without a key and dispatch nothing. The opaque arg is kept
+          # so that each such row stays a row of its own.
+          dispatcher="unresolved"
+        else
+          key="${LUA_BIND_KEY_MAP["$modmask,$description"]}"
+        fi
+      fi
+
+      if [[ $dispatcher == "__lua" || $dispatcher == HL.Dispatcher* || $dispatcher == function:* ]]; then
+        if [[ -z $description ]]; then
+          [[ $dispatcher == "__lua" ]] && continue
+          # Lid and tablet switches are listed by their handle, and stay so.
+          description="$dispatcher,$arg"
+        fi
+
+        cache_key="$modmask,$description,$key"
+        if [[ -n $key && -n ${LUA_BIND_DISPATCHER_MAP["$cache_key"]} ]]; then
+          dispatcher="${LUA_BIND_DISPATCHER_MAP["$cache_key"]}"
+          arg="${LUA_BIND_ARG_MAP["$cache_key"]}"
+        else
+          # Only Lua knows what this runs, and the scan has nothing for it.
+          dispatcher="unresolved"
+        fi
+      fi
+
+      # The Copilot key just duplicates an existing binding, so keep it hidden
+      [[ $key == "code:201" ]] && continue
+
+      case "$key" in
+        comma) key="COMMA" ;;
+        period) key="PERIOD" ;;
+        minus) key="MINUS" ;;
+        equal) key="EQUAL" ;;
+        slash) key="SLASH" ;;
+      esac
+
+      modifiers=$(modmask_to_text "$modmask")
+
+      printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\n' "$modifiers" "$key" "$description" "$dispatcher" "$arg"
+    done
+}
+
+# Hardcoded bindings, like the copy-url extension and such
+static_bindings() {
+  printf 'SHIFT ALT\x1fL\x1fCopy URL from Web App\x1fsendshortcut\x1fSHIFT ALT,L,\n'
+  printf 'SHIFT ALT\x1fD\x1fDownload Video from Web App\x1fsendshortcut\x1fSHIFT ALT,D,\n'
+}
+
+# Parse and format keybindings
+#
+# `awk` does the heavy lifting:
+# - Set the field separator to the unit separator.
+# - Joins the key combination (e.g., "SUPER + Q").
+# - Joins the command that the key executes.
+# - Prints display text and dispatch metadata as tab-separated fields.
+parse_binding_records() {
+  awk -F $'\x1f' '
+function drop(text, prefix,    at) {
+    while ((at = index(text, prefix)) > 0) text = substr(text, 1, at - 1) substr(text, at + length(prefix))
+    return text
+}
+{
+    # Combine the modifier and key (first two fields)
+    key_combo = $1 " + " $2;
+
+    # Clean up: strip leading "+" if present, trim spaces
+    gsub(/^[ \t]*\+?[ \t]*/, "", key_combo);
+    gsub(/[ \t]+$/, "", key_combo);
+
+    # Use description, if set
+    action = $3;
+    dispatcher = $4;
+
+    arg = $5;
+
+    if (action == "") {
+        action = dispatcher (arg != "" ? "," arg : "");
+        action = drop(action, "~/.local/share/omarchy/bin/");
+
+        # Clean up trailing commas, remove leading "exec, ", and trim
+        sub(/,$/, "", action);
+        gsub(/(^|,)[[:space:]]*exec[[:space:]]*,?/, "", action);
+        gsub(/(^|[[:space:]])uwsm(-app| app)[[:space:]]+--[[:space:]]+/, "", action);
+        gsub(/^[ \t]+|[ \t]+$/, "", action);
+        gsub(/[ \t]+/, " ", key_combo);  # Collapse multiple spaces to one
+    }
+
+    if (action != "") {
+        printf "%-35s → %s\t%s\t%s\n", key_combo, action, dispatcher, arg;
+    }
+}'
+}
+
+prioritize_entries() {
+  awk -F '\t' '
+  {
+    line = $1
+    prio = 50
+    if (match(line, /Keybindings/)) prio = 0
+    if (match(line, /Omarchy menu/))  prio = 1
+    if (match(line, /Terminal/)) prio = 2
+    if (match(line, /Browser/) && !match(line, /Browser[[:space:]]*\(/) && !match(line, /SUPER SHIFT.*\+.*B.*→.*Browser/)) prio = 3
+    if (match(line, /File manager/) && !match(line, /File manager \(cwd\)/))  prio = 4
+    if (match(line, /Launch apps/))  prio = 5
+    if (match(line, /System menu/))  prio = 6
+    if (match(line, /Theme menu/))  prio = 7
+    if (match(line, /Full screen/))  prio = 8
+    if (match(line, /Full width/))  prio = 9
+    if (match(line, /Close window/))  prio = 10
+    if (match(line, /Close all windows/))  prio = 11
+    if (match(line, /Lock system/))  prio = 12
+    if (match(line, /Toggle window floating/))  prio = 13
+    if (match(line, /Toggle window split/))  prio = 14
+    if (match(line, /Pop window/))  prio = 15
+    if (match(line, /Universal/))  prio = 16
+    if (match(line, /Clipboard/))  prio = 17
+    if (match(line, /Audio controls/))  prio = 18
+    if (match(line, /Bluetooth controls/))  prio = 19
+    if (match(line, /Wifi controls/))  prio = 20
+    if (match(line, /Emojis/))  prio = 21
+    if (match(line, /Color picker/))  prio = 22
+    if (match(line, /Screenshot/))  prio = 23
+    if (match(line, /Screenrecording/))  prio = 24
+    if (match(line, /Tmux/)) prio = 25
+    if (match(line, /Herdr/)) prio = 26
+    if (match(line, /SUPER SHIFT.*\+.*B.*→.*Browser/)) prio = 27
+    if (match(line, /File manager \(cwd\)/))  prio = 28
+    if (match(line, /(Switch|Next|Former|Previous).*workspace/))  prio = 29
+    if (match(line, /Move window to workspace/))  prio = 30
+    if (match(line, /Move window silently to workspace/))  prio = 31
+    if (match(line, /Swap window/))  prio = 32
+    if (match(line, /Focus/))  prio = 33
+    if (match(line, /Move window$/))  prio = 34
+    if (match(line, /Resize window/))  prio = 35
+    if (match(line, /Expand window/))  prio = 36
+    if (match(line, /Shrink window/))  prio = 37
+    if (match(line, /scratchpad/))  prio = 38
+    if (match(line, /notification/))  prio = 39
+    if (match(line, /Toggle window transparency/))  prio = 40
+    if (match(line, /Toggle workspace gaps/))  prio = 41
+    if (match(line, /Toggle nightlight/))  prio = 42
+    if (match(line, /Toggle locking/))  prio = 43
+    if (match(line, /group/))  prio = 94
+    if (match(line, /Scroll active workspace/))  prio = 95
+    if (match(line, /Cycle to/))  prio = 96
+    if (match(line, /Reveal active/))  prio = 97
+    if (match(line, /Apple Display/))  prio = 98
+    if (match(line, /XF86/))  prio = 99
+    if (match(line, /Tmux keybindings/)) prio = 100
+    if (match(line, /Herdr keybindings/)) prio = 101
+
+    # print "priority<TAB>record"
+    printf "%d\t%s\n", prio, $0
+  }' |
+  sort -k1,1n -k2,2 |
+  cut -f2-
+}
+
+output_binding_records_uncached() {
+  local dynamic scanned=1
+
+  build_lua_bind_cache || { scanned=0; LUA_SCAN_INCOMPLETE=1; }
+  dynamic=$(dynamic_bindings)
+
+  {
+    [[ -n $dynamic ]] && printf '%s\n' "$dynamic"
+    static_bindings
+  } |
+    sort -u |
+    parse_binding_records |
+    prioritize_entries
+
+  # Fail when Hyprland reported no binds or the Lua scan did not finish, so the
+  # fallout of either is never cached.
+  [[ -n $dynamic ]] && (( scanned ))
+}
+
+# Reads paths, prints one hash over their current content. A directory counts by
+# its listing; a path that does not exist adds nothing until it does.
+source_fingerprint() {
+  local path files=()
+
+  {
+    while IFS= read -r path; do
+      if [[ -d $path ]]; then
+        printf '%s\n' "$path"
+        ls -A -- "$path"
+      elif [[ -f $path ]]; then
+        files+=("$path")
+      fi
+    done
+    (( ${#files[@]} )) && sha256sum -- "${files[@]}"
+  } 2>/dev/null | sha256sum
+}
+
+# A .sources file holds the fingerprint, then the paths it was taken over.
+sources_unchanged() {
+  [[ -f $1 ]] && [[ $(head -n 1 "$1") == "$(tail -n +2 "$1" | source_fingerprint)" ]]
+}
+
+# Succeeds when a path the scan read changed at or after the given time. The
+# ctime moves on every write and rename, and cannot be set back. The directory
+# holding each path is checked too, for a file that was removed or moved away.
+sources_changed_since() {
+  local since="$1" path targets=()
+
+  for path in "${!LUA_SOURCE_FILES[@]}"; do
+    [[ -e $path ]] && targets+=("$path")
+    [[ $path == */* ]] || path="./$path"
+    [[ -d ${path%/*} ]] && targets+=("${path%/*}")
+  done
+  (( ${#targets[@]} )) || return 1
+
+  # Both what a link points at and the link itself.
+  {
+    stat -L -c %.9Z -- "${targets[@]}"
+    stat -c %.9Z -- "${targets[@]}"
+  } 2>/dev/null | awk -v since="$since" '$1 + 0 >= since + 0 { changed = 1 } END { exit !changed }'
+}
+
+# Fails, leaving the set uncacheable, when a source changed during the scan:
+# the fingerprint would then vouch for records read from the old content.
+write_sources() {
+  local paths fingerprint
+  paths=$(printf '%s\n' "${!LUA_SOURCE_FILES[@]}")
+  fingerprint=$(source_fingerprint <<<"$paths")
+  sources_changed_since "$2" && return 1
+
+  printf '%s\n%s\n' "$fingerprint" "$paths" >"$1"
+}
+
+keybindings_cache_key() {
+  {
+    printf 'v17\n'
+    hyprctl devices 2>/dev/null | grep -F 'active keymap:'
+    hyprctl binds 2>/dev/null
+  } | sha256sum | awk '{ print $1 }'
+}
+
+# Prints the records, and caches them only when the set is complete.
+refresh_keybindings_cache() {
+  local cache_dir="$1"
+  local cache_file="$2"
+  local cache_name="$3"
+  local tmp_file since
+
+  if ! tmp_file=$(mktemp "$cache_dir/keybindings.XXXXXX"); then
+    output_binding_records_uncached
+    return
+  fi
+  # When the scan began, by the clock that stamps the files it reads.
+  since=$(stat -c %.9Y -- "$tmp_file")
+
+  if output_binding_records_uncached >"$tmp_file" &&
+    write_sources "$tmp_file.sources" "$since"; then
+    mv "$tmp_file.sources" "${cache_file%.records}.sources"
+    mv "$tmp_file" "$cache_file"
+    find "$cache_dir" -maxdepth 1 -type f \( -name 'keybindings-*.records' -o -name 'keybindings-*.sources' \) \
+      ! -name "$cache_name" ! -name "${cache_name%.records}.sources" -delete 2>/dev/null || true
+    cat "$cache_file"
+  else
+    cat "$tmp_file"
+    rm -f "$tmp_file" "$tmp_file.sources"
+  fi
+}
+
+tally_annotate() {
+  local input output
+  input=$(mktemp) || { cat; return; }
+  output=$(mktemp) || { cat; rm -f "$input"; return; }
+  cat > "$input"
+  if python3 "$HOTKEY_TALLY_BIN" annotate --sort "$TALLY_SORT_MODE" < "$input" > "$output" 2>/dev/null; then
+    cat "$output"
+  else
+    cat "$input"
+  fi
+  rm -f "$input" "$output"
+}
+
+output_binding_records() {
+  local cache_dir cache_file cache_name
+
+  cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/omarchy"
+  cache_name="keybindings-$(keybindings_cache_key).records"
+  cache_file="$cache_dir/$cache_name"
+
+  # hotkey-tally: annotate on read, never before caching, so counts stay live
+  # while the (bind-keyed) record cache stays valid.
+  if [[ -s $cache_file ]] && sources_unchanged "${cache_file%.records}.sources"; then
+    cat "$cache_file"
+  elif mkdir -p "$cache_dir" 2>/dev/null; then
+    refresh_keybindings_cache "$cache_dir" "$cache_file" "$cache_name"
+  else
+    output_binding_records_uncached
+  fi | tally_annotate | parse_keycodes | mac_key_names | unique_display
+}
+
+# Puts back the tabs, newlines, returns and unit separators that travel through
+# the records as control characters.
+decode_text() {
+  local value="$1"
+
+  value="${value//$'\x01'/$'\t'}"
+  value="${value//$'\x02'/$'\n'}"
+  value="${value//$'\x03'/$'\r'}"
+  printf '%s' "${value//$'\x04'/$'\x1f'}"
+}
+
+# The menu returns only the text picked, so no two rows may read the same.
+# Labels are counted by their raw text before this; here they become one line.
+unique_display() {
+  awk 'BEGIN { FS = OFS = "\t" }
+  {
+    gsub(/[\001-\004]/, " ", $1)
+    base = $1
+    for (n = 2; $1 in seen; n++) $1 = base " (" n ")"
+    seen[$1] = 1
+    print
+  }'
+}
+
+output_keybindings() {
+  output_binding_records | cut -f1
+}
+
+trim() {
+  local value="$1"
+
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+
+  printf '%s\n' "$value"
+}
+
+lua_string() {
+  jq -Rnr --arg value "$1" '$value | @json'
+}
+
+dispatch_lua_expression() {
+  local expression="$1"
+  local output status
+
+  output=$(hyprctl dispatch "$expression" 2>&1)
+  status=$?
+
+  if (( status == 0 )) && [[ -z $output || $output == "ok" ]]; then
+    [[ -n $output ]] && printf '%s\n' "$output"
+    return 0
+  fi
+
+  return 1
+}
+
+dispatch_exec_binding() {
+  local command="$1"
+
+  dispatch_lua_expression "hl.dsp.exec_cmd($(lua_string "$command"))" || hyprctl dispatch exec "$command"
+}
+
+dispatch_sendshortcut_binding() {
+  local arg="$1"
+  local mods key window rest state down up
+
+  IFS=, read -r mods key window rest <<<"$arg"
+  mods=$(trim "$mods")
+  key=$(trim "$key")
+  window=$(trim "$window")
+
+  [[ -z $window ]] && window="activewindow"
+
+  # Down and up go out in one request, with the release on a compositor timer:
+  # a separate key-up that fails would leave the key held.
+  if [[ -n $key ]]; then
+    state="mods = $(lua_string "$mods"), key = $(lua_string "$key"), window = $(lua_string "$window")"
+    down="hl.dsp.send_key_state({ $state, state = \"down\" })"
+    up="hl.dsp.send_key_state({ $state, state = \"up\" })"
+    dispatch_lua_expression "function() hl.dispatch($down) hl.timer(function() hl.dispatch($up) end, { timeout = 50, type = \"oneshot\" }) end" && return
+  fi
+
+  hyprctl dispatch sendshortcut "$arg"
+}
+
+dispatch_binding() {
+  local dispatcher="$1"
+  local arg="$2"
+
+  case "$dispatcher" in
+    exec)
+      [[ -n $arg ]] && dispatch_exec_binding "$arg"
+      ;;
+    sendshortcut)
+      [[ -n $arg ]] && dispatch_sendshortcut_binding "$arg"
+      ;;
+    lua)
+      [[ -n $arg ]] && hyprctl dispatch "$arg"
+      ;;
+    "" | unresolved | __lua | HL.Dispatcher* | function:*) return 1 ;;
+    *)
+      if [[ -n $arg ]]; then
+        hyprctl dispatch "$dispatcher" "$arg"
+      else
+        hyprctl dispatch "$dispatcher"
+      fi
+      ;;
+  esac
+}
+
+# Tests load everything above this first `case` as the function library.
+case "${1:-}" in
+  # Read the sort before --print acts, whichever order they arrive in.
+  --print | -p) [[ ${2:-} == --sort=* ]] && set -- "$2" "$1" ;;
+esac
+case "${1:-}" in
+  --sort=used) TALLY_SORT_MODE="used"; shift ;;
+  --sort=priority) TALLY_SORT_MODE="priority"; shift ;;
+esac
+
+
+if [[ ${1:-} == "--print" || ${1:-} == "-p" ]]; then
+  output_keybindings
+else
+  records=$(output_binding_records)
+  selection=$(cut -f1 <<<"$records" |
+    omarchy-menu-select 'Keybindings' -- --width 800 --height 500)
+
+  if [[ -n $selection ]]; then
+    # ENVIRON, not -v: awk would read backslashes in a -v value as escapes.
+    record=$(selection="$selection" awk -F '\t' '$1 == ENVIRON["selection"] { print; exit }' <<<"$records")
+    dispatcher=$(cut -f2 <<<"$record")
+    # The trailing x keeps a newline that ends the argument.
+    arg=$(decode_text "$(cut -f3- <<<"$record")"; printf x)
+    arg=${arg%x}
+
+    dispatch_binding "$dispatcher" "$arg"
+  fi
+fi
